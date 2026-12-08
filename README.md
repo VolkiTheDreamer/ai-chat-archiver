@@ -4,8 +4,8 @@ AI Chat Archiver, ChatGPT ve Gemini paylaşım bağlantılarını Android 10 (AP
 
 ## Telefona kurulum
 
-1. GitHub deposunun **Actions → Android** sayfasından başarılı bir çalışmayı açın ve **ai-chat-archiver-debug** artifact’ını indirin. Yerel derlemede eşdeğer APK, `app/build/outputs/apk/debug/app-debug.apk` konumunda oluşur.
-2. Artifact ZIP dosyasından `app-debug.apk` dosyasını çıkarıp telefonda açın. Android isterse, APK’yı açtığınız uygulama için **Bilinmeyen uygulamaları yükle** iznini verin.
+1. [GitHub Releases](https://github.com/VolkiTheDreamer/ai-chat-archiver/releases/latest) sayfasından imzalı APK’yı indirin. GitHub Actions derlemeleri ayrıca **Actions → Android** altında **ai-chat-archiver-debug** artifact’ı olarak bulunur. Yerel derlemede eşdeğer APK, `app/build/outputs/apk/debug/app-debug.apk` konumunda oluşur.
+2. APK’yı telefonda açın. GitHub Actions artifact’ını indirdiyseniz önce ZIP arşivinden `app-debug.apk` dosyasını çıkarın. Android isterse, APK’yı açtığınız uygulama için **Bilinmeyen uygulamaları yükle** iznini verin.
 3. USB hata ayıklaması etkin bir cihazda alternatif olarak `adb install -r app/build/outputs/apk/debug/app-debug.apk` çalıştırın.
 
 Gradle debug APK’yı derleme ortamının debug anahtarıyla imzalar. Farklı ortamlarda üretilen APK’lar farklı anahtarlar kullanabilir. Yerinde güncelleme için önceki sürümle aynı imza gerekir.
