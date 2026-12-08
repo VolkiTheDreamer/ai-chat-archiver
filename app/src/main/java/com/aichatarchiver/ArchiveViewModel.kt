@@ -1,0 +1,151 @@
+package com.aichatarchiver
+
+import android.app.Application
+import android.content.Context
+import android.content.Intent
+import android.net.Uri
+import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.viewModelScope
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+
+data class ArchiveState(
+    val linkText: String = "",
+    val archive: Archive? = null,
+    val busy: Boolean = false,
+    val notice: String? = null,
+    val error: Boolean = false,
+    val repository: String = "",
+    val hasToken: Boolean = false
+)
+
+class ArchiveViewModel(application: Application) : AndroidViewModel(application) {
+    private val repository = ArchiveRepository()
+    private val tokens = TokenStore(application)
+    private val savedDocuments = application.getSharedPreferences("saved_documents", Context.MODE_PRIVATE)
+    private val mutableState = MutableStateFlow(ArchiveState(repository = tokens.repository(), hasToken = tokens.hasToken()))
+    val state = mutableState.asStateFlow()
+    private var operation: Job? = null
+    private var pendingExport: Archive? = null
+
+    fun editLink(text: String) {
+        mutableState.update { it.copy(linkText = text) }
+    }
+
+    fun import(text: String = state.value.linkText) {
+        operation?.cancel()
+        val link = ShareLink.from(text)
+        mutableState.update { it.copy(linkText = link?.uri?.toString() ?: text, archive = null, busy = false) }
+        if (link == null) {
+            show("Bir ChatGPT veya Gemini paylaşım bağlantısı girin.", error = true)
+            return
+        }
+        runOperation {
+            val archive = withContext(Dispatchers.IO) { repository.import(link) }
+            mutableState.update { it.copy(archive = archive) }
+        }
+    }
+
+    fun prepareExport(): String? {
+        val archive = state.value.archive ?: return null
+        val saved = savedDocuments.getString(archive.filename, null)
+        if (saved != null) {
+            writeDocument(archive, Uri.parse(saved), existing = true)
+            return null
+        }
+        pendingExport = archive
+        return archive.filename
+    }
+
+    fun export(uri: Uri?) {
+        val archive = pendingExport
+        pendingExport = null
+        if (uri == null) return
+        if (archive == null) {
+            show("Kaydedilecek sohbeti yeniden içe aktarın.", error = true)
+            return
+        }
+        writeDocument(archive, uri, existing = false)
+    }
+
+    private fun writeDocument(archive: Archive, uri: Uri, existing: Boolean) = runOperation {
+        val updated = withContext(Dispatchers.IO) {
+            val resolver = getApplication<Application>().contentResolver
+            try {
+                resolver.openOutputStream(uri, "wt")?.use { it.write(archive.markdown.toByteArray(Charsets.UTF_8)) }
+                    ?: throw ArchiveException("Dosya açılamadı.")
+            } catch (_: Exception) {
+                if (existing) savedDocuments.edit().remove(archive.filename).apply()
+                return@withContext false
+            }
+            if (!existing) {
+                runCatching {
+                    resolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_WRITE_URI_PERMISSION)
+                    savedDocuments.edit().putString(archive.filename, uri.toString()).apply()
+                }
+            }
+            true
+        }
+        when {
+            updated && existing -> show("Markdown dosyası güncellendi.")
+            updated -> show("Markdown dosyası kaydedildi.")
+            existing -> show("Önceki dosya güncellenemedi. Yeni bir konum seçmek için tekrar kaydedin.", error = true)
+            else -> show("Markdown dosyası kaydedilemedi.", error = true)
+        }
+    }
+
+    fun saveSettings(repo: String, token: String) = runOperation {
+        withContext(Dispatchers.IO) { tokens.save(repo, token) }
+        mutableState.update { it.copy(repository = tokens.repository(), hasToken = tokens.hasToken()) }
+        show("GitHub ayarları kaydedildi.")
+    }
+
+    fun clearToken() = runOperation {
+        withContext(Dispatchers.IO) { tokens.clear() }
+        mutableState.update { it.copy(hasToken = false) }
+        show("GitHub erişim anahtarı silindi.")
+    }
+
+    fun upload() {
+        val archive = state.value.archive ?: return
+        val repo = state.value.repository
+        runOperation {
+            withContext(Dispatchers.IO) {
+                val token = runCatching { tokens.token() }.getOrElse {
+                    throw ArchiveException("GitHub erişim anahtarı okunamadı. Anahtarı ayarlardan yeniden girin.")
+                } ?: throw ArchiveException("GitHub ayarlarından bir erişim anahtarı girin.")
+                repository.upload(archive, GitHubTarget(repo, token))
+            }
+            show("GitHub dosyası kaydedildi: conversations/${archive.filename}")
+        }
+    }
+
+    private fun runOperation(action: suspend () -> Unit) {
+        mutableState.update { it.copy(busy = true, notice = null) }
+        operation = viewModelScope.launch {
+            try {
+                action()
+            } catch (failure: CancellationException) {
+                throw failure
+            } catch (failure: ArchiveException) {
+                show(failure.message.orEmpty(), error = true)
+            } catch (_: Exception) {
+                show("İşlem tamamlanamadı. Lütfen tekrar deneyin.", error = true)
+            } finally {
+                if (kotlin.coroutines.coroutineContext[Job]?.isCancelled == false) {
+                    mutableState.update { it.copy(busy = false) }
+                }
+            }
+        }
+    }
+
+    private fun show(text: String, error: Boolean = false) {
+        mutableState.update { it.copy(notice = text, error = error) }
+    }
+}

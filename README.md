@@ -1,1 +1,40 @@
-# ai-chat-archiver
+# AI Chat Archiver
+
+AI Chat Archiver, ChatGPT ve Gemini paylaşım bağlantılarını Android 10 (API 29) ve üzeri cihazlarda Markdown olarak arşivler. Kotlin, Jetpack Compose, Material 3 ve MVVM kullanır.
+
+## Telefona kurulum
+
+1. GitHub deposunun **Actions → Android** sayfasından başarılı bir çalışmayı açın ve **ai-chat-archiver-debug** artifact’ını indirin. Yerel derlemede eşdeğer APK, `app/build/outputs/apk/debug/app-debug.apk` konumunda oluşur.
+2. Artifact ZIP dosyasından `app-debug.apk` dosyasını çıkarıp telefonda açın. Android isterse, APK’yı açtığınız uygulama için **Bilinmeyen uygulamaları yükle** iznini verin.
+3. USB hata ayıklaması etkin bir cihazda alternatif olarak `adb install -r app/build/outputs/apk/debug/app-debug.apk` çalıştırın.
+
+Gradle debug APK’yı derleme ortamının debug anahtarıyla imzalar. Farklı ortamlarda üretilen APK’lar farklı anahtarlar kullanabilir. Yerinde güncelleme için önceki sürümle aynı imza gerekir.
+
+## Kullanım
+
+1. ChatGPT veya Gemini’de sohbetin paylaşım bağlantısını oluşturun. Android paylaşım menüsünden **AI Chat Archiver** uygulamasını seçin veya bağlantıyı uygulamaya yapıştırıp **Sohbeti içe aktar** düğmesine dokunun.
+2. **Markdown önizlemesi** içeriği biçimli gösterir. **Kaynak** düğmesi Markdown metnini açar. Eksik içerik uyarısı görürseniz kaydetmeden önce mesajları kontrol edin.
+3. **Markdown dosyasını kaydet** düğmesiyle Android dosya seçicisinde cihazda bir klasör seçin. Örneğin **İndirilenler** klasörünü seçin. Android dosya erişim iznini koruduğu sürece aynı bağlantıyı tekrar kaydetmek mevcut dosyayı günceller.
+4. GitHub için varsayılan dalı bulunan bir private depo oluşturun. Fine-grained personal access token oluşturup yalnızca bu depoyu seçin ve **Repository permissions → Contents → Read and write** izni verin.
+5. **GitHub ayarları** ekranına `sahip/depo` ile anahtarı girin. **GitHub’a yükle** düğmesini kullanıp hedefi onaylayın.
+
+GitHub dosya yolu `conversations/<sağlayıcı>-<paylaşım-kimliği>.md` biçimindedir. Aynı bağlantı tekrar yüklendiğinde uygulama mevcut dosyanın SHA değerini alıp dosyayı deponun varsayılan dalında günceller. Yeniden oluşturulan ve farklı kimlik alan paylaşım bağlantıları ayrı arşivler üretir.
+
+## Veri akışı ve desteklenen içerik
+
+Uygulama paylaşım içeriğini doğrudan ilgili sağlayıcıdan HTTPS üzerinden alır. ChatGPT’de paylaşım sayfasındaki sohbet verisini, Gemini’de ise herkese açık paylaşım arayüzünün kullandığı Google uç noktasını okur. Ayrıştırma ve önizleme telefonda çalışır. Önizleme ağ ve JavaScript erişimi kapalı olarak oluşturulur. Arşiv, kullanıcı yüklemeyi onayladığında GitHub API’ye gönderilir ve uygulama önce deponun erişim düzeyini doğrular. Yerel dosya hedefini Android dosya seçicisinden kullanıcı belirler. Uygulama telemetri veya harici arka uç kullanmaz.
+
+GitHub anahtarı Android Keystore’da oluşturulan AES-256 anahtarıyla GCM modunda şifrelenir. Şifreli değer uygulamanın özel depolama alanında saklanır. **GitHub ayarları → Kayıtlı anahtarı sil** anahtarı cihazdan kaldırır.
+
+Dışa aktarılan içerik, paylaşım sayfasının sunduğu metin ve mesaj sırasıyla sınırlıdır. Özel, süresi dolmuş veya giriş gerektiren bağlantılar açılamaz. Dosya ve medya içerikleri indirilmez. Ayrıştırıcı tanınan eksik mesajları işaretler. Sağlayıcıların paylaşım sayfası biçimi değişirse bazı bağlantıların ayrıştırılması için uygulama güncellemesi gerekebilir.
+
+## Geliştirme
+
+JDK 17, Android SDK Platform 35 ve Build Tools 35.0.0 kurun. `ANDROID_HOME` değişkenini SDK dizinine ayarlayın veya projeyi Android Studio ile açın.
+
+```sh
+./gradlew testDebugUnitTest assembleDebug
+"$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose app/build/outputs/apk/debug/app-debug.apk
+```
+
+Windows’ta `gradlew.bat` kullanın. GitHub Actions iş akışı her push, pull request ve manuel çalıştırmada birim testleri çalıştırır, debug APK’yı derler, imzasını doğrular ve artifact olarak yükler.
