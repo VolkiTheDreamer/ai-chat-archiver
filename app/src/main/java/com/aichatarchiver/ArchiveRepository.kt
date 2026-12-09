@@ -5,13 +5,33 @@ import com.google.gson.JsonParser
 import java.io.ByteArrayOutputStream
 import java.io.IOException
 import java.net.HttpURLConnection
+import java.net.SocketTimeoutException
 import java.net.URI
 import java.net.URLEncoder
+import java.security.MessageDigest
 import java.util.Base64
 import javax.net.ssl.HttpsURLConnection
 
-data class Archive(val link: ShareLink, val markdown: String, val incomplete: Boolean) {
-    val filename: String get() = "${link.provider.slug}-${link.id}.md"
+data class Archive(val link: ShareLink, val title: String, val markdown: String, val incomplete: Boolean) {
+    val legacyFilename: String get() = "${link.provider.slug}-${link.id}.md"
+
+    private val filenameStem: String = title
+        .replace(Regex("""[^\p{L}\p{M}\p{N} ._-]"""), " ")
+        .replace(Regex(" +"), " ")
+        .trim(' ', '.')
+        .let { it.substring(0, it.offsetByCodePoints(0, minOf(it.codePointCount(0, it.length), 52))) }
+        .trimEnd(' ', '.')
+        .ifEmpty { "${link.provider.label} sohbeti" }
+
+    val filename: String get() = "$filenameStem.md"
+
+    val githubFilename: String
+        get() {
+            val digest = MessageDigest.getInstance("SHA-256")
+                .digest(legacyFilename.toByteArray(Charsets.UTF_8))
+            val suffix = digest.take(6).joinToString("") { "%02x".format(it) }
+            return "$filenameStem-$suffix.md"
+        }
 }
 
 data class GitHubTarget(val repository: String, val token: String)
@@ -23,20 +43,20 @@ class ArchiveRepository {
             Provider.GEMINI -> GeminiConversationParser().also {
                 val conversation = fetchGeminiShare(link, it)
                 if (conversation != null && conversation.messages.isNotEmpty()) {
-                    return Archive(link, conversation.markdown(link), conversation.needsWarning)
+                    return Archive(link, conversation.title, conversation.markdown(link), conversation.needsWarning)
                 }
             }
         }
         var uri = link.uri
         repeat(5) {
-            val response = request(uri, limit = 16 * 1024 * 1024)
+            val response = request(uri, limit = SHARE_LIMIT)
             when (response.status) {
                 HttpURLConnection.HTTP_OK -> {
                     val conversation = parser.parse(response.body)
                     if (conversation.messages.isEmpty()) {
                         throw ArchiveException("Sohbet içeriği bulunamadı. Bağlantı kaldırılmış, giriş gerektiriyor veya sağlayıcının paylaşım biçimi değişmiş olabilir.")
                     }
-                    return Archive(link, conversation.markdown(link), conversation.needsWarning)
+                    return Archive(link, conversation.title, conversation.markdown(link), conversation.needsWarning)
                 }
                 301, 302, 303, 307, 308 -> {
                     val location = response.location ?: throw ArchiveException("Paylaşım yönlendirmesi eksik.")
@@ -61,12 +81,12 @@ class ArchiveRepository {
             "?rpcids=$rpc&source-path=%2Fshare%2F${link.id}&hl=en&rt=c")
         val response = request(
             uri, body = "f.req=${URLEncoder.encode(envelope, "UTF-8")}",
-            limit = 16 * 1024 * 1024, geminiRpc = true
+            limit = SHARE_LIMIT, geminiRpc = true
         )
         return if (response.status == 200) parser.parseShareResponse(response.body) else null
     }
 
-    fun upload(archive: Archive, target: GitHubTarget) {
+    fun upload(archive: Archive, target: GitHubTarget): String {
         val repository = target.repository.trim()
         if (!Regex("[A-Za-z0-9][A-Za-z0-9-]{0,38}/[A-Za-z0-9_.-]{1,100}").matches(repository) ||
             repository.substringAfter('/') in listOf(".", "..")) {
@@ -80,10 +100,17 @@ class ArchiveRepository {
         if (info.status != 200) throw githubError(info.status)
         val branch = json(info.body).get("default_branch")?.asString?.takeIf(String::isNotBlank)
             ?: throw ArchiveException("GitHub deposunun varsayılan dalı bulunamadı.")
-        val fileUri = "$repoUri/contents/conversations/${archive.filename}"
-        val encodedBranch = URLEncoder.encode(branch, "UTF-8").replace("+", "%20")
+        val encodedBranch = encodeComponent(branch)
+        fun fileUri(filename: String) = "$repoUri/contents/conversations/${encodeComponent(filename)}"
+        fun existingFile(filename: String) = github(URI("${fileUri(filename)}?ref=$encodedBranch"), target.token)
+        val legacy = existingFile(archive.legacyFilename)
+        val filename = when (legacy.status) {
+            200 -> archive.legacyFilename
+            404 -> archive.githubFilename
+            else -> throw githubError(legacy.status)
+        }
         repeat(3) { attempt ->
-            val existing = github(URI("$fileUri?ref=$encodedBranch"), target.token)
+            val existing = if (attempt == 0 && legacy.status == 200) legacy else existingFile(filename)
             val sha = when (existing.status) {
                 200 -> json(existing.body).get("sha")?.asString
                     ?: throw ArchiveException("Mevcut dosyanın GitHub SHA değeri alınamadı.")
@@ -96,11 +123,14 @@ class ArchiveRepository {
                 addProperty("content", Base64.getEncoder().encodeToString(archive.markdown.toByteArray(Charsets.UTF_8)))
                 if (sha != null) addProperty("sha", sha)
             }
-            val saved = github(URI(fileUri), target.token, content.toString())
-            if (saved.status == 200 || saved.status == 201) return
+            val saved = github(URI(fileUri(filename)), target.token, content.toString())
+            if (saved.status == 200 || saved.status == 201) return "conversations/$filename"
             if (attempt == 2 || saved.status !in setOf(409, 422)) throw githubError(saved.status)
         }
+        error("GitHub upload attempts exhausted")
     }
+
+    private fun encodeComponent(value: String): String = URLEncoder.encode(value, "UTF-8").replace("+", "%20")
 
     private fun github(uri: URI, token: String, body: String? = null): Response = request(
         uri, token, body, limit = 2 * 1024 * 1024
@@ -123,7 +153,7 @@ class ArchiveRepository {
         try {
             connection.instanceFollowRedirects = false
             connection.connectTimeout = 15_000
-            connection.readTimeout = 25_000
+            connection.readTimeout = if (token == null) 60_000 else 25_000
             connection.setRequestProperty("User-Agent", if (token == null && !geminiRpc) HTML_USER_AGENT else "AI-Chat-Archiver/1.0")
             if (token == null) {
                 if (!geminiRpc) {
@@ -156,13 +186,20 @@ class ArchiveRepository {
                     while (true) {
                         val count = input.read(buffer)
                         if (count == -1) break
-                        if (output.size() + count > limit) throw ArchiveException("Sunucu yanıtı boyut sınırını aştı.")
+                        if (output.size() + count > limit) throw ArchiveException(
+                            if (token == null) "Paylaşılan sohbetin sunucu yanıtı 32 MB sınırını aştı."
+                            else "GitHub yanıtı boyut sınırını aştı."
+                        )
                         output.write(buffer, 0, count)
                     }
                     output.toString(Charsets.UTF_8.name())
                 }
             } else ""
             return Response(status, payload, connection.getHeaderField("Location"))
+        } catch (_: SocketTimeoutException) {
+            throw ArchiveException(if (token == null) {
+                "Sohbet sağlayıcısı zamanında yanıt vermedi. Biraz sonra tekrar deneyin."
+            } else "GitHub zamanında yanıt vermedi. Biraz sonra tekrar deneyin.")
         } catch (_: IOException) {
             throw ArchiveException("Ağ isteği tamamlanamadı. İnternet bağlantınızı kontrol edip tekrar deneyin.")
         } finally {
@@ -171,6 +208,7 @@ class ArchiveRepository {
     }
 
     private companion object {
+        const val SHARE_LIMIT = 32 * 1024 * 1024
         const val HTML_USER_AGENT =
             "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/135.0.0.0 Safari/537.36"
     }

@@ -54,7 +54,7 @@ class ArchiveViewModel(application: Application) : AndroidViewModel(application)
 
     fun prepareExport(): String? {
         val archive = state.value.archive ?: return null
-        val saved = savedDocuments.getString(archive.filename, null)
+        val saved = savedDocuments.getString(archive.legacyFilename, null)
         if (saved != null) {
             writeDocument(archive, Uri.parse(saved), existing = true)
             return null
@@ -81,13 +81,13 @@ class ArchiveViewModel(application: Application) : AndroidViewModel(application)
                 resolver.openOutputStream(uri, "wt")?.use { it.write(archive.markdown.toByteArray(Charsets.UTF_8)) }
                     ?: throw ArchiveException("Dosya açılamadı.")
             } catch (_: Exception) {
-                if (existing) savedDocuments.edit().remove(archive.filename).apply()
+                if (existing) savedDocuments.edit().remove(archive.legacyFilename).apply()
                 return@withContext false
             }
             if (!existing) {
                 runCatching {
                     resolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_WRITE_URI_PERMISSION)
-                    savedDocuments.edit().putString(archive.filename, uri.toString()).apply()
+                    savedDocuments.edit().putString(archive.legacyFilename, uri.toString()).apply()
                 }
             }
             true
@@ -116,13 +116,13 @@ class ArchiveViewModel(application: Application) : AndroidViewModel(application)
         val archive = state.value.archive ?: return
         val repo = state.value.repository
         runOperation {
-            withContext(Dispatchers.IO) {
+            val path = withContext(Dispatchers.IO) {
                 val token = runCatching { tokens.token() }.getOrElse {
                     throw ArchiveException("GitHub erişim anahtarı okunamadı. Anahtarı ayarlardan yeniden girin.")
                 } ?: throw ArchiveException("GitHub ayarlarından bir erişim anahtarı girin.")
                 repository.upload(archive, GitHubTarget(repo, token))
             }
-            show("GitHub dosyası kaydedildi: conversations/${archive.filename}")
+            show("GitHub dosyası kaydedildi: $path")
         }
     }
 
