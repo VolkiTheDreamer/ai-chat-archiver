@@ -18,6 +18,8 @@ Gradle debug APK’yı derleme ortamının debug anahtarıyla imzalar. Farklı o
 4. GitHub için varsayılan dalı bulunan bir public veya private depo kullanın. Fine-grained personal access token oluşturup yalnızca bu depoyu seçin ve **Repository permissions → Contents → Read and write** izni verin.
 5. **GitHub ayarları** ekranına `sahip/depo` ile anahtarı girip kaydedin. Sonraki açılışta depo alanı doldurulur ve kayıtlı anahtar maskeli görünür. **Anahtarı değiştir** ile yeni bir anahtar girebilirsiniz. **GitHub’a yükle** düğmesini kullanıp hedefi onaylayın. Public depolardaki arşivler herkes tarafından görülebilir.
 
+Claude tarayıcı doğrulaması isterse **Tarayıcıda aç** düğmesini kullanın. Görünen sohbet metnini kopyalayıp uygulamada **Sohbet metnini yapıştır** alanına girin. Önizleme, kopyalanan metni ve paylaşım bağlantısını içerir. Tarayıcıdan aktarılan arşiv `-tarayici` ekiyle ayrı bir dosyaya kaydedilir.
+
 **İçe aktarma ayarları** ekranında sağlayıcı yanıtı boyut sınırını (1–128 MB, varsayılan 32 MB) ve okuma zaman aşımını (5–600 saniye, varsayılan 60 saniye) değiştirebilirsiniz. Zaman aşımı, veri gelmeden beklenecek süreyi belirler. Kaydedilen değerler sonraki içe aktarmalarda kullanılır.
 
 Yeni dosyalar sohbet başlığını kullanır. GitHub dosyalarının adında, aynı başlıklı sohbetleri ayırt eden kısa bir ek bulunur. Aynı bağlantı tekrar yüklendiğinde uygulama mevcut dosyanın SHA değerini alıp dosyayı deponun varsayılan dalında günceller. Eski sürümlerde kimlikle adlandırılan mevcut dosyalar kendi adlarıyla güncellenir.

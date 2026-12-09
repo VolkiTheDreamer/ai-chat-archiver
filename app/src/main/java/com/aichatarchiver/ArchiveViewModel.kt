@@ -23,7 +23,8 @@ data class ArchiveState(
     val error: Boolean = false,
     val repository: String = "",
     val hasToken: Boolean = false,
-    val importSettings: ImportSettings = ImportSettings()
+    val importSettings: ImportSettings = ImportSettings(),
+    val browserImportLink: ShareLink? = null
 )
 
 class ArchiveViewModel(application: Application) : AndroidViewModel(application) {
@@ -44,13 +45,13 @@ class ArchiveViewModel(application: Application) : AndroidViewModel(application)
     private var pendingExport: Archive? = null
 
     fun editLink(text: String) {
-        mutableState.update { it.copy(linkText = text) }
+        mutableState.update { it.copy(linkText = text, browserImportLink = null) }
     }
 
     fun import(text: String = state.value.linkText) {
         operation?.cancel()
         val link = ShareLink.from(text)
-        mutableState.update { it.copy(linkText = link?.uri?.toString() ?: text, archive = null, busy = false) }
+        mutableState.update { it.copy(linkText = link?.uri?.toString() ?: text, archive = null, busy = false, browserImportLink = null) }
         if (link == null) {
             show(
                 if (text.isBlank()) "Paylaşımda bağlantı bulunamadı. Sohbetin paylaşım bağlantısını kopyalayıp yapıştırın."
@@ -61,9 +62,31 @@ class ArchiveViewModel(application: Application) : AndroidViewModel(application)
         }
         val settings = state.value.importSettings
         runOperation {
-            val archive = withContext(Dispatchers.IO) { repository.import(link, settings) }
-            mutableState.update { it.copy(archive = archive) }
+            try {
+                val archive = withContext(Dispatchers.IO) { repository.import(link, settings) }
+                mutableState.update { it.copy(archive = archive) }
+            } catch (failure: BrowserImportRequired) {
+                mutableState.update {
+                    it.copy(browserImportLink = link, notice = failure.message, error = true)
+                }
+            }
         }
+    }
+
+    fun importBrowserText(title: String, text: String) {
+        val link = state.value.browserImportLink ?: return
+        if (text.isBlank() || ShareLink.from(text.trim())?.uri?.toString() == text.trim()) {
+            show("Sohbetin bağlantısı yerine tarayıcıda görünen sohbet metnini yapıştırın.", error = true)
+            return
+        }
+        val archive = browserTextArchive(link, title, text)
+        mutableState.update {
+            it.copy(archive = archive, browserImportLink = null, notice = "Tarayıcıdan kopyalanan metin içe aktarıldı.", error = false)
+        }
+    }
+
+    fun browserOpenFailed() {
+        show("Tarayıcı açılamadı. Paylaşım bağlantısını telefondaki tarayıcıda açın.", error = true)
     }
 
     fun saveImportSettings(settings: ImportSettings) {

@@ -1,6 +1,8 @@
 package com.aichatarchiver
 
+import android.content.ActivityNotFoundException
 import android.content.Context
+import android.net.Uri
 import android.content.Intent
 import android.os.Bundle
 import android.webkit.WebResourceRequest
@@ -46,6 +48,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
@@ -105,6 +108,8 @@ class MainActivity : ComponentActivity() {
 @Composable
 private fun ArchiveScreen(model: ArchiveViewModel) {
     val state by model.state.collectAsStateWithLifecycle()
+    val context = LocalContext.current
+    var pasteBrowserText by remember(state.browserImportLink) { mutableStateOf(false) }
     var settings by remember { mutableStateOf(false) }
     var importSettingsOpen by remember { mutableStateOf(false) }
     var confirmUpload by remember(state.archive) { mutableStateOf(false) }
@@ -146,6 +151,18 @@ private fun ArchiveScreen(model: ArchiveViewModel) {
             }
             if (state.busy) LinearProgressIndicator(Modifier.fillMaxWidth())
             state.notice?.let { SelectableNotice(it, state.error) }
+            state.browserImportLink?.takeUnless { state.busy }?.let { link ->
+                OutlinedButton(onClick = {
+                    try {
+                        val intent = Intent(Intent.ACTION_VIEW, Uri.parse(link.uri.toString()))
+                            .addCategory(Intent.CATEGORY_BROWSABLE)
+                        context.startActivity(Intent.createChooser(intent, "Claude paylaşımını aç"))
+                    } catch (_: ActivityNotFoundException) {
+                        model.browserOpenFailed()
+                    }
+                }) { Text("Tarayıcıda aç") }
+                TextButton(onClick = { pasteBrowserText = true }) { Text("Sohbet metnini yapıştır") }
+            }
             val archive = state.archive
             if (archive == null) {
                 Text("Sohbet bağlantısını yapıştırın veya Android paylaşım menüsünden AI Chat Archiver’ı seçin.")
@@ -190,6 +207,12 @@ private fun ArchiveScreen(model: ArchiveViewModel) {
                 model.clearToken()
             })
     }
+    if (pasteBrowserText && state.browserImportLink != null) {
+        BrowserTextDialog(dismiss = { pasteBrowserText = false }) { title, text ->
+            model.importBrowserText(title, text)
+            pasteBrowserText = false
+        }
+    }
     if (importSettingsOpen) {
         ImportSettingsDialog(state.importSettings, dismiss = { importSettingsOpen = false }) {
             model.saveImportSettings(it)
@@ -208,6 +231,33 @@ private fun ArchiveScreen(model: ArchiveViewModel) {
             dismissButton = { TextButton(onClick = { confirmUpload = false }) { Text("Vazgeç") } }
         )
     }
+}
+
+@Composable
+private fun BrowserTextDialog(dismiss: () -> Unit, importText: (String, String) -> Unit) {
+    var title by remember { mutableStateOf("") }
+    var text by remember { mutableStateOf("") }
+    AlertDialog(
+        onDismissRequest = dismiss,
+        title = { Text("Sohbet metnini yapıştır") },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Text("Tarayıcıda sohbet metnini seçip kopyalayın ve buraya yapıştırın.")
+                OutlinedTextField(
+                    title, { title = it }, label = { Text("Sohbet başlığı (isteğe bağlı)") },
+                    modifier = Modifier.fillMaxWidth(), singleLine = true
+                )
+                OutlinedTextField(
+                    text, { text = it }, label = { Text("Sohbet metni") },
+                    modifier = Modifier.fillMaxWidth(), minLines = 5, maxLines = 9
+                )
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = { importText(title, text) }, enabled = text.isNotBlank()) { Text("Önizle") }
+        },
+        dismissButton = { TextButton(onClick = dismiss) { Text("Vazgeç") } }
+    )
 }
 
 @Composable

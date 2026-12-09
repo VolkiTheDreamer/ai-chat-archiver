@@ -12,8 +12,9 @@ import java.security.MessageDigest
 import java.util.Base64
 import javax.net.ssl.HttpsURLConnection
 
-data class Archive(val link: ShareLink, val title: String, val markdown: String, val incomplete: Boolean, val mediaMessageCount: Int = 0) {
-    val legacyFilename: String get() = "${link.provider.slug}-${link.id}.md"
+data class Archive(val link: ShareLink, val title: String, val markdown: String, val incomplete: Boolean, val mediaMessageCount: Int = 0, val pastedFromBrowser: Boolean = false) {
+    private val browserSuffix = if (pastedFromBrowser) "-tarayici" else ""
+    val legacyFilename: String get() = "${link.provider.slug}-${link.id}$browserSuffix.md"
 
     private val filenameStem: String = title
         .replace(Regex("""[^\p{L}\p{M}\p{N} ._-]"""), " ")
@@ -23,16 +24,18 @@ data class Archive(val link: ShareLink, val title: String, val markdown: String,
         .trimEnd(' ', '.')
         .ifEmpty { "${link.provider.label} sohbeti" }
 
-    val filename: String get() = "$filenameStem.md"
+    val filename: String get() = "$filenameStem$browserSuffix.md"
 
     val githubFilename: String
         get() {
             val digest = MessageDigest.getInstance("SHA-256")
                 .digest(legacyFilename.toByteArray(Charsets.UTF_8))
             val suffix = digest.take(6).joinToString("") { "%02x".format(it) }
-            return "$filenameStem-$suffix.md"
+            return "$filenameStem$browserSuffix-$suffix.md"
         }
 }
+
+internal class BrowserImportRequired(message: String) : Exception(message)
 
 data class GitHubTarget(val repository: String, val token: String)
 
@@ -51,7 +54,7 @@ class ArchiveRepository {
                 } else {
                     "Claude bu cihazdaki paylaşım isteğine erişim vermedi (HTTP 403). Bağlantıyı aynı telefonda, tarayıcının gizli sekmesinde açarak kontrol edin."
                 }
-                throw ArchiveException(explanation)
+                throw BrowserImportRequired(explanation)
             }
             if (response.status != 200) {
                 throw ArchiveException("${link.provider.label} paylaşım içeriğine erişilemedi (HTTP ${response.status}).")

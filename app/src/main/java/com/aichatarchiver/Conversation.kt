@@ -96,3 +96,17 @@ interface ConversationParser {
 }
 
 internal fun mediaArchiveNotice(count: Int) = "$count mesajdaki dosya veya görsel Markdown arşivine eklenmedi."
+
+internal fun browserTextArchive(link: ShareLink, title: String, text: String): Archive {
+    val name = title.replace(Regex("\\s+"), " ").trim().ifBlank { "${link.provider.label} sohbeti" }
+    val markdown = buildString {
+        appendLine("# ${escapeText(name)}")
+        appendLine()
+        appendLine("Kaynak: [${link.provider.label}](${link.uri})")
+        appendLine()
+        appendLine("> Tarayıcıdan yapıştırılan metin. Mesaj ayrımları ve biçim, kopyalanan içeriğe bağlıdır.")
+        appendLine()
+        appendLine(text)
+    }
+    return Archive(link, name, markdown, incomplete = false, pastedFromBrowser = true)
+}
