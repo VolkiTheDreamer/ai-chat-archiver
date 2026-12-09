@@ -45,6 +45,9 @@ class ArchiveRepository {
                 endpoint, limit = settings.responseLimitBytes, readTimeoutMillis = settings.readTimeoutMillis,
                 acceptJson = link.provider != Provider.POE
             )
+            if (link.provider == Provider.CLAUDE && response.status == 403) {
+                throw ArchiveException("Claude paylaşım isteğini reddetti (HTTP 403). Paylaşım bağlantısının oturum açmadan erişilebilir olduğunu kontrol edin.")
+            }
             if (response.status != 200) {
                 throw ArchiveException("${link.provider.label} paylaşım içeriğine erişilemedi (HTTP ${response.status}).")
             }
@@ -88,7 +91,10 @@ class ArchiveRepository {
     private fun publicShareEndpoint(link: ShareLink): URI? {
         val id = encodeComponent(link.id)
         return when (link.provider) {
-            Provider.CLAUDE -> URI("https://claude.ai/api/chat_snapshots/$id")
+            Provider.CLAUDE -> URI(
+                "https://claude.ai/api/chat_snapshots/$id?rendering_mode=messages" +
+                    "&render_all_tools=true&renders_source_card=true&renders_tally_table_bars=true"
+            )
             Provider.GROK -> URI("https://grok.com/rest/app-chat/share_links/$id")
             Provider.DEEPSEEK -> URI("https://chat.deepseek.com/api/v0/share/content?share_id=$id")
             Provider.PERPLEXITY -> URI("https://www.perplexity.ai/rest/thread/$id")

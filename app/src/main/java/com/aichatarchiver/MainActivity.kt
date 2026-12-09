@@ -1,9 +1,10 @@
 package com.aichatarchiver
 
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import android.os.Bundle
-import android.view.WindowManager
 import android.webkit.WebResourceRequest
 import android.webkit.WebView
 import android.webkit.WebViewClient
@@ -47,6 +48,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
@@ -64,7 +66,6 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
-        window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
         if (savedInstanceState == null) acceptShare(intent)
         setContent {
             val colors = if (androidx.compose.foundation.isSystemInDarkTheme()) {
@@ -107,6 +108,7 @@ class MainActivity : ComponentActivity() {
 @Composable
 private fun ArchiveScreen(model: ArchiveViewModel) {
     val state by model.state.collectAsStateWithLifecycle()
+    val context = LocalContext.current
     var settings by remember { mutableStateOf(false) }
     var importSettingsOpen by remember { mutableStateOf(false) }
     var confirmUpload by remember(state.archive) { mutableStateOf(false) }
@@ -147,8 +149,16 @@ private fun ArchiveScreen(model: ArchiveViewModel) {
                 }
             }
             if (state.busy) LinearProgressIndicator(Modifier.fillMaxWidth())
-            state.notice?.let {
-                Text(it, color = if (state.error) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary)
+            state.notice?.let { notice ->
+                SelectionContainer {
+                    Text(notice, color = if (state.error) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary)
+                }
+                if (state.error) {
+                    TextButton(onClick = {
+                        context.getSystemService(ClipboardManager::class.java)
+                            ?.setPrimaryClip(ClipData.newPlainText("AI Chat Archiver", notice))
+                    }) { Text("Hatayı kopyala") }
+                }
             }
             val archive = state.archive
             if (archive == null) {
