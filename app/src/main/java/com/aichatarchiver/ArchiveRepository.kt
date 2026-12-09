@@ -37,11 +37,11 @@ data class Archive(val link: ShareLink, val title: String, val markdown: String,
 data class GitHubTarget(val repository: String, val token: String)
 
 class ArchiveRepository {
-    fun import(link: ShareLink): Archive {
+    fun import(link: ShareLink, settings: ImportSettings = ImportSettings()): Archive {
         val parser = when (link.provider) {
             Provider.CHATGPT -> ChatGptConversationParser()
             Provider.GEMINI -> GeminiConversationParser().also {
-                val conversation = fetchGeminiShare(link, it)
+                val conversation = fetchGeminiShare(link, it, settings)
                 if (conversation != null && conversation.messages.isNotEmpty()) {
                     return Archive(link, conversation.title, conversation.markdown(link), conversation.needsWarning)
                 }
@@ -49,7 +49,7 @@ class ArchiveRepository {
         }
         var uri = link.uri
         repeat(5) {
-            val response = request(uri, limit = SHARE_LIMIT)
+            val response = request(uri, limit = settings.responseLimitBytes, readTimeoutMillis = settings.readTimeoutMillis)
             when (response.status) {
                 HttpURLConnection.HTTP_OK -> {
                     val conversation = parser.parse(response.body)
@@ -73,7 +73,9 @@ class ArchiveRepository {
         throw ArchiveException("Paylaşım bağlantısı art arda yönlendirildi.")
     }
 
-    private fun fetchGeminiShare(link: ShareLink, parser: GeminiConversationParser): Conversation? {
+    private fun fetchGeminiShare(
+        link: ShareLink, parser: GeminiConversationParser, settings: ImportSettings
+    ): Conversation? {
         val rpc = GeminiConversationParser.SHARE_RPC
         val arguments = "[null,\"${link.id}\",[4]]"
         val envelope = "[[[\"$rpc\",${com.google.gson.Gson().toJson(arguments)},null,\"generic\"]]]"
@@ -81,7 +83,7 @@ class ArchiveRepository {
             "?rpcids=$rpc&source-path=%2Fshare%2F${link.id}&hl=en&rt=c")
         val response = request(
             uri, body = "f.req=${URLEncoder.encode(envelope, "UTF-8")}",
-            limit = SHARE_LIMIT, geminiRpc = true
+            limit = settings.responseLimitBytes, readTimeoutMillis = settings.readTimeoutMillis, geminiRpc = true
         )
         return if (response.status == 200) parser.parseShareResponse(response.body) else null
     }
@@ -147,13 +149,14 @@ class ArchiveRepository {
     })
 
     private fun request(
-        uri: URI, token: String? = null, body: String? = null, limit: Int, geminiRpc: Boolean = false
+        uri: URI, token: String? = null, body: String? = null, limit: Int,
+        readTimeoutMillis: Int = 25_000, geminiRpc: Boolean = false
     ): Response {
         val connection = uri.toURL().openConnection() as HttpsURLConnection
         try {
             connection.instanceFollowRedirects = false
             connection.connectTimeout = 15_000
-            connection.readTimeout = if (token == null) 60_000 else 25_000
+            connection.readTimeout = readTimeoutMillis
             connection.setRequestProperty("User-Agent", if (token == null && !geminiRpc) HTML_USER_AGENT else "AI-Chat-Archiver/1.0")
             if (token == null) {
                 if (!geminiRpc) {
@@ -187,7 +190,7 @@ class ArchiveRepository {
                         val count = input.read(buffer)
                         if (count == -1) break
                         if (output.size() + count > limit) throw ArchiveException(
-                            if (token == null) "Paylaşılan sohbetin sunucu yanıtı 32 MB sınırını aştı."
+                            if (token == null) "Paylaşılan sohbetin sunucu yanıtı ${limit / ImportSettings.BYTES_PER_MIB} MB sınırını aştı. İçe aktarma ayarlarından sınırı yükseltebilirsiniz."
                             else "GitHub yanıtı boyut sınırını aştı."
                         )
                         output.write(buffer, 0, count)
@@ -198,7 +201,7 @@ class ArchiveRepository {
             return Response(status, payload, connection.getHeaderField("Location"))
         } catch (_: SocketTimeoutException) {
             throw ArchiveException(if (token == null) {
-                "Sohbet sağlayıcısı zamanında yanıt vermedi. Biraz sonra tekrar deneyin."
+                "Sohbet sağlayıcısı zamanında yanıt vermedi. İçe aktarma ayarlarından okuma süresini artırabilir veya tekrar deneyebilirsiniz."
             } else "GitHub zamanında yanıt vermedi. Biraz sonra tekrar deneyin.")
         } catch (_: IOException) {
             throw ArchiveException("Ağ isteği tamamlanamadı. İnternet bağlantınızı kontrol edip tekrar deneyin.")
@@ -208,7 +211,6 @@ class ArchiveRepository {
     }
 
     private companion object {
-        const val SHARE_LIMIT = 32 * 1024 * 1024
         const val HTML_USER_AGENT =
             "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/135.0.0.0 Safari/537.36"
     }

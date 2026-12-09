@@ -22,14 +22,23 @@ data class ArchiveState(
     val notice: String? = null,
     val error: Boolean = false,
     val repository: String = "",
-    val hasToken: Boolean = false
+    val hasToken: Boolean = false,
+    val importSettings: ImportSettings = ImportSettings()
 )
 
 class ArchiveViewModel(application: Application) : AndroidViewModel(application) {
     private val repository = ArchiveRepository()
     private val tokens = TokenStore(application)
     private val savedDocuments = application.getSharedPreferences("saved_documents", Context.MODE_PRIVATE)
-    private val mutableState = MutableStateFlow(ArchiveState(repository = tokens.repository(), hasToken = tokens.hasToken()))
+    private val importPreferences = application.getSharedPreferences("import_settings", Context.MODE_PRIVATE)
+    private val mutableState = MutableStateFlow(ArchiveState(
+        repository = tokens.repository(),
+        hasToken = tokens.hasToken(),
+        importSettings = ImportSettings(
+            importPreferences.getInt("response_limit", ImportSettings.DEFAULT_LIMIT),
+            importPreferences.getInt("read_timeout", ImportSettings.DEFAULT_TIMEOUT)
+        )
+    ))
     val state = mutableState.asStateFlow()
     private var operation: Job? = null
     private var pendingExport: Archive? = null
@@ -46,10 +55,20 @@ class ArchiveViewModel(application: Application) : AndroidViewModel(application)
             show("Bir ChatGPT veya Gemini paylaşım bağlantısı girin.", error = true)
             return
         }
+        val settings = state.value.importSettings
         runOperation {
-            val archive = withContext(Dispatchers.IO) { repository.import(link) }
+            val archive = withContext(Dispatchers.IO) { repository.import(link, settings) }
             mutableState.update { it.copy(archive = archive) }
         }
+    }
+
+    fun saveImportSettings(settings: ImportSettings) {
+        importPreferences.edit()
+            .putInt("response_limit", settings.responseLimitMb)
+            .putInt("read_timeout", settings.readTimeoutSeconds)
+            .apply()
+        mutableState.update { it.copy(importSettings = settings) }
+        show("İçe aktarma ayarları kaydedildi.")
     }
 
     fun prepareExport(): String? {

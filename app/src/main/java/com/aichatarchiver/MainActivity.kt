@@ -96,6 +96,7 @@ class MainActivity : ComponentActivity() {
 private fun ArchiveScreen(model: ArchiveViewModel) {
     val state by model.state.collectAsStateWithLifecycle()
     var settings by remember { mutableStateOf(false) }
+    var importSettingsOpen by remember { mutableStateOf(false) }
     var confirmUpload by remember(state.archive) { mutableStateOf(false) }
     var source by remember(state.archive) { mutableStateOf(false) }
     val createMarkdown = remember {
@@ -125,8 +126,13 @@ private fun ArchiveScreen(model: ArchiveViewModel) {
                 maxLines = 3,
                 enabled = !state.busy
             )
-            Button(onClick = { model.import() }, enabled = !state.busy && state.linkText.isNotBlank()) {
-                Text("Sohbeti içe aktar")
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Button(onClick = { model.import() }, enabled = !state.busy && state.linkText.isNotBlank()) {
+                    Text("Sohbeti içe aktar")
+                }
+                TextButton(onClick = { importSettingsOpen = true }, enabled = !state.busy) {
+                    Text("İçe aktarma ayarları")
+                }
             }
             if (state.busy) LinearProgressIndicator(Modifier.fillMaxWidth())
             state.notice?.let {
@@ -174,6 +180,12 @@ private fun ArchiveScreen(model: ArchiveViewModel) {
                 model.clearToken()
             })
     }
+    if (importSettingsOpen) {
+        ImportSettingsDialog(state.importSettings, dismiss = { importSettingsOpen = false }) {
+            model.saveImportSettings(it)
+            importSettingsOpen = false
+        }
+    }
     if (confirmUpload) {
         AlertDialog(
             onDismissRequest = { confirmUpload = false },
@@ -186,6 +198,51 @@ private fun ArchiveScreen(model: ArchiveViewModel) {
             dismissButton = { TextButton(onClick = { confirmUpload = false }) { Text("Vazgeç") } }
         )
     }
+}
+
+@Composable
+private fun ImportSettingsDialog(
+    current: ImportSettings,
+    dismiss: () -> Unit,
+    save: (ImportSettings) -> Unit
+) {
+    var megabytes by remember { mutableStateOf(current.responseLimitMb.toString()) }
+    var seconds by remember { mutableStateOf(current.readTimeoutSeconds.toString()) }
+    val limit = megabytes.toIntOrNull()?.takeIf { it in ImportSettings.LIMIT_RANGE }
+    val timeout = seconds.toIntOrNull()?.takeIf { it in ImportSettings.TIMEOUT_RANGE }
+    AlertDialog(
+        onDismissRequest = dismiss,
+        title = { Text("İçe aktarma ayarları") },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                OutlinedTextField(
+                    megabytes, { megabytes = it }, singleLine = true,
+                    label = { Text("Yanıt boyutu sınırı (MB)") },
+                    supportingText = { Text("1–128 MB") },
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                    isError = limit == null
+                )
+                OutlinedTextField(
+                    seconds, { seconds = it }, singleLine = true,
+                    label = { Text("Okuma zaman aşımı (saniye)") },
+                    supportingText = { Text("Veri gelmeden bekleme süresi, 5–600 saniye") },
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                    isError = timeout == null
+                )
+                TextButton(onClick = {
+                    megabytes = ImportSettings.DEFAULT_LIMIT.toString()
+                    seconds = ImportSettings.DEFAULT_TIMEOUT.toString()
+                }) { Text("Varsayılana dön") }
+            }
+        },
+        confirmButton = {
+            TextButton(
+                onClick = { if (limit != null && timeout != null) save(ImportSettings(limit, timeout)) },
+                enabled = limit != null && timeout != null
+            ) { Text("Kaydet") }
+        },
+        dismissButton = { TextButton(onClick = dismiss) { Text("Vazgeç") } }
+    )
 }
 
 @Composable
