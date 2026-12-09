@@ -38,7 +38,7 @@ data class GitHubTarget(val repository: String, val token: String)
 
 class ArchiveRepository {
     fun import(shared: ShareLink, settings: ImportSettings = ImportSettings()): Archive {
-        val link = if (shared.googleShortLink) resolveGoogleShare(shared, settings) else shared
+        val link = if (shared.googleShortLinkHost != null) resolveGoogleShare(shared, settings) else shared
         val endpoint = publicShareEndpoint(link)
         if (endpoint != null) {
             val response = request(
@@ -111,7 +111,7 @@ class ArchiveRepository {
             if (target?.provider != Provider.GEMINI) {
                 throw ArchiveException("Google kısa bağlantısı bir Gemini sohbet paylaşımına gitmiyor.")
             }
-            if (!target.googleShortLink) return target
+            if (target.googleShortLinkHost == null) return target
             if (target.uri == uri) throw ArchiveException("Google kısa bağlantısında yönlendirme döngüsü var.")
             uri = target.uri
         }

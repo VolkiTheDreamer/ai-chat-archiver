@@ -3,7 +3,6 @@ package com.aichatarchiver
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
-import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class PublicShareParserTest {
@@ -12,7 +11,11 @@ class PublicShareParserTest {
         assertEquals(gemini, ShareLink.from("Gemini: https://gemini.google.com/u/1/share/abcdef12/?hl=tr\u2069"))
         assertEquals(gemini, ShareLink.from("gemini.google.com/share/abcdef12"))
         assertEquals(gemini, ShareLink.from("https://g.co/gemini/share/abcdef12"))
-        assertTrue(checkNotNull(ShareLink.from("https://share.google/abcdef12")).googleShortLink)
+        assertEquals("share.google", ShareLink.from("https://share.google/abcdef12")?.googleShortLinkHost)
+        val geminiShort = checkNotNull(ShareLink.from("https://share.gemini.google/Abcdef123456"))
+        assertEquals(ShareLink(Provider.GEMINI, "Abcdef123456", "share.gemini.google"), geminiShort)
+        assertEquals("https://share.gemini.google/Abcdef123456", geminiShort.uri.toString())
+        assertNull(ShareLink.from("https://share.gemini.google.example.com/Abcdef123456"))
         assertNull(ShareLink.from("https://gemini.google.com/app/abcdef12"))
         assertNull(ShareLink.from("https://example.net/gemini.google.com/share/abcdef12"))
         assertNull(ShareLink.from("https://gemini.google.com/share/%2F.."))

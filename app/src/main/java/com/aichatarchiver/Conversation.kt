@@ -17,14 +17,15 @@ enum class Provider(val label: String, val slug: String, val host: String, val s
     }
 }
 
-data class ShareLink(val provider: Provider, val id: String, val googleShortLink: Boolean = false) {
-    val uri: URI get() = if (googleShortLink) {
-        URI("https://share.google/$id")
+data class ShareLink(val provider: Provider, val id: String, val googleShortLinkHost: String? = null) {
+    val uri: URI get() = if (googleShortLinkHost != null) {
+        URI("https", googleShortLinkHost, "/$id", null)
     } else {
         URI("https", provider.host, provider.sharePath + id, null)
     }
 
     companion object {
+        private val geminiShortLinkHosts = setOf("share.google", "share.gemini.google")
         private val urls = Regex(
             """(?<![\w@.:/=-])(?:https://|(?:[a-z0-9-]+\.)+[a-z]{2,}(?=/))[^\s<>"'\u200B-\u200F\u202A-\u202E\u2066-\u2069]+""",
             RegexOption.IGNORE_CASE
@@ -46,12 +47,12 @@ data class ShareLink(val provider: Provider, val id: String, val googleShortLink
             val provider = when (host) {
                 "chat.openai.com" -> Provider.CHATGPT
                 "chat.qwenlm.ai" -> Provider.QWEN
-                "g.co", "share.google" -> Provider.GEMINI
+                "g.co", in geminiShortLinkHosts -> Provider.GEMINI
                 else -> Provider.entries.firstOrNull { it.host.removePrefix("www.") == host } ?: return null
             }
             val prefix = when (host) {
                 "g.co" -> "/gemini/share/"
-                "share.google" -> "/"
+                in geminiShortLinkHosts -> "/"
                 Provider.GEMINI.host -> Regex("^/(?:u/[0-9]+/)?share/").find(path)?.value ?: return null
                 else -> if (provider == Provider.QWEN && path.startsWith("/share/chat/")) "/share/chat/" else provider.sharePath
             }
@@ -59,7 +60,7 @@ data class ShareLink(val provider: Provider, val id: String, val googleShortLink
             val id = path.removePrefix(prefix)
             val validId = if (provider == Provider.PERPLEXITY) perplexityId else ordinaryId
             if (!validId.matches(id) || id.all { it == '.' }) return null
-            return ShareLink(provider, id, googleShortLink = host == "share.google")
+            return ShareLink(provider, id, googleShortLinkHost = host.takeIf { it in geminiShortLinkHosts })
         }
     }
 }
