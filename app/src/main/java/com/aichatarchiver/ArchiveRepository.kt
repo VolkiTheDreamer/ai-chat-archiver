@@ -46,7 +46,12 @@ class ArchiveRepository {
                 acceptJson = link.provider != Provider.POE
             )
             if (link.provider == Provider.CLAUDE && response.status == 403) {
-                throw ArchiveException("Claude paylaşım isteğini reddetti (HTTP 403). Paylaşım bağlantısının oturum açmadan erişilebilir olduğunu kontrol edin.")
+                val explanation = if (response.browserChallenge) {
+                    "Claude tarayıcı doğrulaması istiyor (HTTP 403). Bu paylaşımı telefondaki tarayıcıda açmayı deneyin."
+                } else {
+                    "Claude bu cihazdaki paylaşım isteğine erişim vermedi (HTTP 403). Bağlantıyı aynı telefonda, tarayıcının gizli sekmesinde açarak kontrol edin."
+                }
+                throw ArchiveException(explanation)
             }
             if (response.status != 200) {
                 throw ArchiveException("${link.provider.label} paylaşım içeriğine erişilemedi (HTTP ${response.status}).")
@@ -251,7 +256,10 @@ class ArchiveRepository {
                     output.toString(Charsets.UTF_8.name())
                 }
             } else ""
-            return Response(status, payload, connection.getHeaderField("Location"))
+            return Response(
+                status, payload, connection.getHeaderField("Location"),
+                connection.getHeaderField("cf-mitigated").equals("challenge", ignoreCase = true)
+            )
         } catch (_: SocketTimeoutException) {
             throw ArchiveException(if (token == null) {
                 "Sohbet sağlayıcısı zamanında yanıt vermedi. İçe aktarma ayarlarından okuma süresini artırabilir veya tekrar deneyebilirsiniz."
@@ -268,5 +276,7 @@ class ArchiveRepository {
             "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/135.0.0.0 Safari/537.36"
     }
 
-    private data class Response(val status: Int, val body: String, val location: String?)
+    private data class Response(
+        val status: Int, val body: String, val location: String?, val browserChallenge: Boolean
+    )
 }

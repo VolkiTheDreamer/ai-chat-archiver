@@ -1,7 +1,5 @@
 package com.aichatarchiver
 
-import android.content.ClipData
-import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import android.os.Bundle
@@ -48,7 +46,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
@@ -108,7 +105,6 @@ class MainActivity : ComponentActivity() {
 @Composable
 private fun ArchiveScreen(model: ArchiveViewModel) {
     val state by model.state.collectAsStateWithLifecycle()
-    val context = LocalContext.current
     var settings by remember { mutableStateOf(false) }
     var importSettingsOpen by remember { mutableStateOf(false) }
     var confirmUpload by remember(state.archive) { mutableStateOf(false) }
@@ -149,27 +145,16 @@ private fun ArchiveScreen(model: ArchiveViewModel) {
                 }
             }
             if (state.busy) LinearProgressIndicator(Modifier.fillMaxWidth())
-            state.notice?.let { notice ->
-                SelectionContainer {
-                    Text(notice, color = if (state.error) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary)
-                }
-                if (state.error) {
-                    TextButton(onClick = {
-                        context.getSystemService(ClipboardManager::class.java)
-                            ?.setPrimaryClip(ClipData.newPlainText("AI Chat Archiver", notice))
-                    }) { Text("Hatayı kopyala") }
-                }
-            }
+            state.notice?.let { SelectableNotice(it, state.error) }
             val archive = state.archive
             if (archive == null) {
                 Text("Sohbet bağlantısını yapıştırın veya Android paylaşım menüsünden AI Chat Archiver’ı seçin.")
             } else {
                 if (archive.mediaMessageCount > 0) {
-                    Text(mediaArchiveNotice(archive.mediaMessageCount))
+                    SelectableNotice(mediaArchiveNotice(archive.mediaMessageCount), isError = false)
                 }
                 if (archive.incomplete) {
-                    Text("Paylaşım içeriği eksik olabilir. Kaydetmeden önce önizlemeyi kontrol edin.",
-                        color = MaterialTheme.colorScheme.error)
+                    SelectableNotice("Paylaşım içeriği eksik olabilir. Kaydetmeden önce önizlemeyi kontrol edin.", isError = true)
                 }
                 Button(
                     onClick = { model.prepareExport()?.let(save::launch) },
@@ -222,6 +207,13 @@ private fun ArchiveScreen(model: ArchiveViewModel) {
             confirmButton = { TextButton(onClick = { confirmUpload = false; model.upload() }) { Text("Yükle") } },
             dismissButton = { TextButton(onClick = { confirmUpload = false }) { Text("Vazgeç") } }
         )
+    }
+}
+
+@Composable
+private fun SelectableNotice(message: String, isError: Boolean) {
+    SelectionContainer {
+        Text(message, color = if (isError) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary)
     }
 }
 

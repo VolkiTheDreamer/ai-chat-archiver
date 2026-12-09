@@ -155,6 +155,17 @@ class GeminiConversationParserTest {
         assertNull(parser.parseShareResponse(")]}'\n\n[[\"wrb.fr\",\"ujx1Bf\",null]]"))
     }
 
+    @Test fun reportsPromptAttachmentsSeparatelyFromMissingText() {
+        val payload = """[[null,[[null,null,[["Soru",null,null,null,[{}]]],[[["chosen",["Yanıt"]]],null,null,"chosen"]]],
+            [false,"Örnek"]]]"""
+        val envelope = Gson().toJson(listOf(listOf("wrb.fr", "ujx1Bf", payload)))
+        val result = checkNotNull(parser.parseShareResponse(envelope))
+        assertEquals(2, result.messages.size)
+        assertEquals(1, result.mediaMessageCount)
+        assertTrue(result.messages.first().markdown.contains("Dosya veya görsel"))
+        assertFalse(result.needsWarning)
+    }
+
     @Test fun detectsEmptyTurnsAndAttachments() {
         val partial = parser.parse("<user-query>Read this<img src='https://example.com/file'></user-query><model-response></model-response>")
         assertTrue(partial.needsWarning)

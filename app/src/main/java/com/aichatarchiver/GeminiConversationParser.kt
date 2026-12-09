@@ -18,13 +18,23 @@ class GeminiConversationParser : ConversationParser {
         val turns = share.array(1) ?: return null
         val title = share.array(2)?.text(1)?.takeIf(String::isNotBlank) ?: "Gemini sohbeti"
         var incomplete = false
+        var mediaMessageCount = 0
         val messages = buildList {
             for (element in turns) {
                 val turn = element as? JsonArray
                 val prompt = turn?.array(2)?.array(0)
                 val user = prompt?.text(0)
-                if (user.isNullOrBlank() || prompt?.array(4)?.isEmpty == false) incomplete = true
-                if (!user.isNullOrBlank()) add(Message(Role.USER, user))
+                val hasAttachments = prompt?.array(4)?.isEmpty == false
+                if (hasAttachments) {
+                    mediaMessageCount++
+                    val note = "*[Dosya veya görsel arşive eklenmedi.]*"
+                    val text = user?.takeIf(String::isNotBlank)?.let { "$it\n\n$note" } ?: note
+                    add(Message(Role.USER, text))
+                } else if (user.isNullOrBlank()) {
+                    incomplete = true
+                } else {
+                    add(Message(Role.USER, user))
+                }
                 val responseData = turn?.array(3)
                 val candidates = responseData?.array(0)
                 val selectedId = responseData?.text(3)
@@ -37,7 +47,7 @@ class GeminiConversationParser : ConversationParser {
                 if (!assistant.isNullOrBlank()) add(Message(Role.ASSISTANT, assistant))
             }
         }
-        return Conversation(title, messages, incomplete)
+        return Conversation(title, messages, incomplete, mediaMessageCount)
     }
 
     private fun parseArray(value: String): JsonArray? =
