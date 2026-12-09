@@ -1,10 +1,13 @@
 package com.aichatarchiver
 
 import android.content.ActivityNotFoundException
+import android.content.ClipboardManager
 import android.content.Context
 import android.net.Uri
 import android.content.Intent
 import android.os.Bundle
+import android.text.Html
+import android.text.Spanned
 import android.webkit.WebResourceRequest
 import android.webkit.WebView
 import android.webkit.WebViewClient
@@ -45,6 +48,8 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -56,6 +61,9 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import org.commonmark.ext.gfm.tables.TablesExtension
 import org.commonmark.parser.Parser
 import org.commonmark.renderer.html.HtmlRenderer
@@ -121,6 +129,16 @@ private fun ArchiveScreen(model: ArchiveViewModel) {
         }
     }
     val save = rememberLauncherForActivityResult(createMarkdown, model::export)
+    var selectedFor by rememberSaveable { mutableStateOf<String?>(null) }
+    val openJson = rememberLauncherForActivityResult(remember {
+        object : ActivityResultContracts.OpenDocument() {
+            override fun createIntent(context: Context, input: Array<String>): Intent =
+                super.createIntent(context, input).putExtra(Intent.EXTRA_LOCAL_ONLY, true)
+        }
+    }) { uri ->
+        if (uri != null) model.importSnapshotFile(uri, selectedFor)
+        selectedFor = null
+    }
     Scaffold(topBar = {
         TopAppBar(
             title = { Text("AI Chat Archiver") },
@@ -152,16 +170,18 @@ private fun ArchiveScreen(model: ArchiveViewModel) {
             if (state.busy) LinearProgressIndicator(Modifier.fillMaxWidth())
             state.notice?.let { SelectableNotice(it, state.error) }
             state.browserImportLink?.takeUnless { state.busy }?.let { link ->
-                OutlinedButton(onClick = {
-                    try {
-                        val intent = Intent(Intent.ACTION_VIEW, Uri.parse(link.uri.toString()))
-                            .addCategory(Intent.CATEGORY_BROWSABLE)
-                        context.startActivity(Intent.createChooser(intent, "Claude paylaşımını aç"))
-                    } catch (_: ActivityNotFoundException) {
-                        model.browserOpenFailed()
-                    }
-                }) { Text("Tarayıcıda aç") }
-                TextButton(onClick = { pasteBrowserText = true }) { Text("Sohbet metnini yapıştır") }
+                Text("Tam sohbeti Markdown olarak almak için Claude kaynağını açın. Açılan JSON metninin tamamını kopyalayıp buraya dönün.")
+                Button(onClick = {
+                    openBrowser(context, claudeSnapshotUri(link).toString(), model::browserOpenFailed)
+                }) { Text("Claude kaynağını aç") }
+                OutlinedButton(onClick = { model.importSnapshotClip(readBrowserClip(context)) }) {
+                    Text("Kaynağı panodan al")
+                }
+                TextButton(onClick = {
+                    selectedFor = link.uri.toString()
+                    openJson.launch(arrayOf("*/*"))
+                }) { Text("İndirilen JSON dosyasını seç") }
+                TextButton(onClick = { pasteBrowserText = true }) { Text("Sayfadan seçili metni aktar") }
             }
             val archive = state.archive
             if (archive == null) {
@@ -207,8 +227,11 @@ private fun ArchiveScreen(model: ArchiveViewModel) {
                 model.clearToken()
             })
     }
-    if (pasteBrowserText && state.browserImportLink != null) {
-        BrowserTextDialog(dismiss = { pasteBrowserText = false }) { title, text ->
+    val browserLink = state.browserImportLink
+    if (pasteBrowserText && browserLink != null) {
+        BrowserTextDialog(browserLink, state.importSettings.responseLimitBytes,
+            openPage = { openBrowser(context, browserLink.uri.toString(), model::browserOpenFailed) },
+            dismiss = { pasteBrowserText = false }) { title, text ->
             model.importBrowserText(title, text)
             pasteBrowserText = false
         }
@@ -233,28 +256,85 @@ private fun ArchiveScreen(model: ArchiveViewModel) {
     }
 }
 
+private fun openBrowser(context: Context, url: String, failed: () -> Unit) {
+    try {
+        val intent = Intent(Intent.ACTION_VIEW, Uri.parse(url)).addCategory(Intent.CATEGORY_BROWSABLE)
+        context.startActivity(Intent.createChooser(intent, "Tarayıcı seçin"))
+    } catch (_: ActivityNotFoundException) {
+        failed()
+    }
+}
+
+private fun readBrowserClip(context: Context): BrowserClip? {
+    val manager = context.getSystemService(ClipboardManager::class.java)
+    val item = try {
+        manager.primaryClip?.let { if (it.itemCount > 0) it.getItemAt(0) else null }
+    } catch (_: SecurityException) {
+        null
+    } ?: return null
+    val text = item.text
+    val html = item.htmlText ?: (text as? Spanned)?.takeIf {
+        it.getSpans(0, it.length, android.text.style.CharacterStyle::class.java).isNotEmpty() ||
+            it.getSpans(0, it.length, android.text.style.ParagraphStyle::class.java).isNotEmpty()
+    }?.let { Html.toHtml(it, Html.TO_HTML_PARAGRAPH_LINES_CONSECUTIVE) }
+    if (text.isNullOrBlank() && html.isNullOrBlank()) return null
+    return BrowserClip(text?.toString().orEmpty(), html)
+}
+
 @Composable
-private fun BrowserTextDialog(dismiss: () -> Unit, importText: (String, String) -> Unit) {
+private fun BrowserTextDialog(
+    link: ShareLink, limit: Int, openPage: () -> Unit, dismiss: () -> Unit, importText: (String, String) -> Unit
+) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
     var title by remember { mutableStateOf("") }
     var text by remember { mutableStateOf("") }
+    var notice by remember { mutableStateOf<String?>(null) }
+    var reading by remember { mutableStateOf(false) }
     AlertDialog(
         onDismissRequest = dismiss,
-        title = { Text("Sohbet metnini yapıştır") },
+        title = { Text("Sayfadan seçili metni aktar") },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                Text("Tarayıcıda sohbet metnini seçip kopyalayın ve buraya yapıştırın.")
+                Text("Sohbetten istediğiniz bölümü kopyalayıp Biçimli yapıştır’a dokunun.")
+                TextButton(onClick = openPage) { Text("Tarayıcıda aç") }
+                OutlinedButton(enabled = !reading, onClick = {
+                    val clip = readBrowserClip(context)
+                    if (clip == null) {
+                        notice = "Pano boş veya okunamadı. Tarayıcıdan sohbet metnini kopyalayın."
+                    } else {
+                        reading = true
+                        scope.launch {
+                            try {
+                                val formatted = withContext(Dispatchers.Default) {
+                                    BrowserImport.checkSize(clip.text, limit)
+                                    clip.html?.let { BrowserImport.checkSize(it, limit) }
+                                    clip.markdown(link)
+                                }
+                                text = formatted ?: clip.text
+                                notice = if (formatted != null) "Biçimli içerik Markdown’a dönüştürüldü."
+                                    else "Tarayıcı yalnızca düz metin verdi. Tüm biçimleri korumak için Claude kaynağını açın."
+                            } catch (failure: ArchiveException) {
+                                notice = failure.message
+                            } finally {
+                                reading = false
+                            }
+                        }
+                    }
+                }) { Text("Biçimli yapıştır") }
+                notice?.let { SelectableNotice(it, isError = false) }
                 OutlinedTextField(
                     title, { title = it }, label = { Text("Sohbet başlığı (isteğe bağlı)") },
                     modifier = Modifier.fillMaxWidth(), singleLine = true
                 )
                 OutlinedTextField(
                     text, { text = it }, label = { Text("Sohbet metni") },
-                    modifier = Modifier.fillMaxWidth(), minLines = 5, maxLines = 9
+                    modifier = Modifier.fillMaxWidth(), minLines = 3, maxLines = 7, enabled = !reading
                 )
             }
         },
         confirmButton = {
-            TextButton(onClick = { importText(title, text) }, enabled = text.isNotBlank()) { Text("Önizle") }
+            TextButton(onClick = { importText(title, text) }, enabled = !reading && text.isNotBlank()) { Text("Önizle") }
         },
         dismissButton = { TextButton(onClick = dismiss) { Text("Vazgeç") } }
     )

@@ -18,7 +18,13 @@ Gradle debug APK’yı derleme ortamının debug anahtarıyla imzalar. Farklı o
 4. GitHub için varsayılan dalı bulunan bir public veya private depo kullanın. Fine-grained personal access token oluşturup yalnızca bu depoyu seçin ve **Repository permissions → Contents → Read and write** izni verin.
 5. **GitHub ayarları** ekranına `sahip/depo` ile anahtarı girip kaydedin. Sonraki açılışta depo alanı doldurulur ve kayıtlı anahtar maskeli görünür. **Anahtarı değiştir** ile yeni bir anahtar girebilirsiniz. **GitHub’a yükle** düğmesini kullanıp hedefi onaylayın. Public depolardaki arşivler herkes tarafından görülebilir.
 
-Claude tarayıcı doğrulaması isterse **Tarayıcıda aç** düğmesini kullanın. Görünen sohbet metnini kopyalayıp uygulamada **Sohbet metnini yapıştır** alanına girin. Önizleme, kopyalanan metni ve paylaşım bağlantısını içerir. Tarayıcıdan aktarılan arşiv `-tarayici` ekiyle ayrı bir dosyaya kaydedilir.
+### Claude tarayıcı doğrulaması istediğinde
+
+1. Uygulamada **Claude kaynağını aç** düğmesine dokunun. Gerekiyorsa tarayıcıda doğrulamayı tamamlayın. Açılan JSON, o paylaşımın başlığını, mesajlarını ve özgün Markdown metnini içerir.
+2. JSON metninin tamamını seçip kopyalayın. Uygulamaya dönüp **Kaynağı panodan al** düğmesine dokunun. Tarayıcı dosyayı indirdiyse **İndirilen JSON dosyasını seç** ile açın. Uygulama paylaşım kimliğini kontrol eder ve kullanıcı ile asistan mesajlarını önizlemeye getirir. Bu arşiv otomatik içe aktarımla aynı dosya adını kullanır.
+3. Yalnızca bir bölümü arşivlemek için **Sayfadan seçili metni aktar → Tarayıcıda aç** yolunu kullanın. Bölümü kopyalayıp uygulamada **Biçimli yapıştır** düğmesine dokunun. Tarayıcı HTML verdiğinde başlıklar, kod blokları, listeler, tablolar ve bağlantılar Markdown’a dönüştürülür. Yalnızca düz metin varsa kaybolan biçimler için tam sohbet kaynağını kullanabilirsiniz. Seçili metin arşivleri `-tarayici` ekiyle ayrı kaydedilir.
+
+Pano yalnızca ilgili düğmeye dokunduğunuzda okunur. Kaynak dosyası ve pano içeriği telefonda işlenir.
 
 **İçe aktarma ayarları** ekranında sağlayıcı yanıtı boyut sınırını (1–128 MB, varsayılan 32 MB) ve okuma zaman aşımını (5–600 saniye, varsayılan 60 saniye) değiştirebilirsiniz. Zaman aşımı, veri gelmeden beklenecek süreyi belirler. Kaydedilen değerler sonraki içe aktarmalarda kullanılır.
 

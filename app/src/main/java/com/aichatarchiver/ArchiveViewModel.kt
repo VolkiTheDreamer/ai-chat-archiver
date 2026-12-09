@@ -4,6 +4,7 @@ import android.app.Application
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
+import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.CancellationException
@@ -27,12 +28,15 @@ data class ArchiveState(
     val browserImportLink: ShareLink? = null
 )
 
-class ArchiveViewModel(application: Application) : AndroidViewModel(application) {
+class ArchiveViewModel(application: Application, private val savedState: SavedStateHandle) : AndroidViewModel(application) {
+    private val restoredBrowserLink = savedState.get<String>("browserShare")?.let(ShareLink::from)
     private val repository = ArchiveRepository()
     private val tokens = TokenStore(application)
     private val savedDocuments = application.getSharedPreferences("saved_documents", Context.MODE_PRIVATE)
     private val importPreferences = application.getSharedPreferences("import_settings", Context.MODE_PRIVATE)
     private val mutableState = MutableStateFlow(ArchiveState(
+        linkText = restoredBrowserLink?.uri?.toString().orEmpty(),
+        browserImportLink = restoredBrowserLink,
         repository = tokens.repository(),
         hasToken = tokens.hasToken(),
         importSettings = ImportSettings(
@@ -45,11 +49,13 @@ class ArchiveViewModel(application: Application) : AndroidViewModel(application)
     private var pendingExport: Archive? = null
 
     fun editLink(text: String) {
+        savedState.remove<String>("browserShare")
         mutableState.update { it.copy(linkText = text, browserImportLink = null) }
     }
 
     fun import(text: String = state.value.linkText) {
         operation?.cancel()
+        savedState.remove<String>("browserShare")
         val link = ShareLink.from(text)
         mutableState.update { it.copy(linkText = link?.uri?.toString() ?: text, archive = null, busy = false, browserImportLink = null) }
         if (link == null) {
@@ -66,6 +72,7 @@ class ArchiveViewModel(application: Application) : AndroidViewModel(application)
                 val archive = withContext(Dispatchers.IO) { repository.import(link, settings) }
                 mutableState.update { it.copy(archive = archive) }
             } catch (failure: BrowserImportRequired) {
+                savedState["browserShare"] = link.uri.toString()
                 mutableState.update {
                     it.copy(browserImportLink = link, notice = failure.message, error = true)
                 }
@@ -80,8 +87,38 @@ class ArchiveViewModel(application: Application) : AndroidViewModel(application)
             return
         }
         val archive = browserTextArchive(link, title, text)
+        savedState.remove<String>("browserShare")
         mutableState.update {
             it.copy(archive = archive, browserImportLink = null, notice = "Tarayıcıdan kopyalanan metin içe aktarıldı.", error = false)
+        }
+    }
+
+    internal fun importSnapshotClip(clip: BrowserClip?) = importSnapshot { link, limit ->
+        if (clip == null) throw ArchiveException("Pano boş veya okunamadı. Kaynağı kopyalayın veya JSON dosyasını seçin.")
+        BrowserImport.checkSize(clip.text, limit)
+        clip.html?.let { BrowserImport.checkSize(it, limit) }
+        clip.snapshotText(link)
+    }
+
+    fun importSnapshotFile(uri: Uri, selectedFor: String?) {
+        if (state.value.browserImportLink?.uri?.toString() != selectedFor) return
+        importSnapshot { _, limit ->
+            if (uri.scheme != "content") throw ArchiveException("Telefondaki JSON dosyasını dosya seçiciden seçin.")
+            val resolver = getApplication<Application>().contentResolver
+            resolver.openInputStream(uri)?.use { BrowserImport.readSource(it, limit) }
+                ?: throw ArchiveException("Seçilen dosya okunamadı.")
+        }
+    }
+
+    private fun importSnapshot(read: (ShareLink, Int) -> String) {
+        val link = state.value.browserImportLink ?: return
+        val limit = state.value.importSettings.responseLimitBytes
+        runOperation {
+            val archive = withContext(Dispatchers.IO) { BrowserImport.snapshot(link, read(link, limit)) }
+            savedState.remove<String>("browserShare")
+            mutableState.update {
+                it.copy(archive = archive, browserImportLink = null, notice = "Claude sohbeti Markdown olarak içe aktarıldı.", error = false)
+            }
         }
     }
 

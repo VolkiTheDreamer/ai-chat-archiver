@@ -35,6 +35,13 @@ data class Archive(val link: ShareLink, val title: String, val markdown: String,
         }
 }
 
+internal fun archive(link: ShareLink, conversation: Conversation?): Archive {
+    if (conversation == null || conversation.messages.isEmpty()) {
+        throw ArchiveException("${link.provider.label} sohbet içeriği bulunamadı. Bağlantı kaldırılmış, giriş gerektiriyor veya paylaşım biçimi değişmiş olabilir.")
+    }
+    return Archive(link, conversation.title, conversation.markdown(link), conversation.needsWarning, conversation.mediaMessageCount)
+}
+
 internal class BrowserImportRequired(message: String) : Exception(message)
 
 data class GitHubTarget(val repository: String, val token: String)
@@ -89,20 +96,10 @@ class ArchiveRepository {
         throw ArchiveException("Paylaşım bağlantısı art arda yönlendirildi.")
     }
 
-    private fun archive(link: ShareLink, conversation: Conversation?): Archive {
-        if (conversation == null || conversation.messages.isEmpty()) {
-            throw ArchiveException("${link.provider.label} sohbet içeriği bulunamadı. Bağlantı kaldırılmış, giriş gerektiriyor veya paylaşım biçimi değişmiş olabilir.")
-        }
-        return Archive(link, conversation.title, conversation.markdown(link), conversation.needsWarning, conversation.mediaMessageCount)
-    }
-
     private fun publicShareEndpoint(link: ShareLink): URI? {
         val id = encodeComponent(link.id)
         return when (link.provider) {
-            Provider.CLAUDE -> URI(
-                "https://claude.ai/api/chat_snapshots/$id?rendering_mode=messages" +
-                    "&render_all_tools=true&renders_source_card=true&renders_tally_table_bars=true"
-            )
+            Provider.CLAUDE -> claudeSnapshotUri(link)
             Provider.GROK -> URI("https://grok.com/rest/app-chat/share_links/$id")
             Provider.DEEPSEEK -> URI("https://chat.deepseek.com/api/v0/share/content?share_id=$id")
             Provider.PERPLEXITY -> URI("https://www.perplexity.ai/rest/thread/$id")

@@ -8,7 +8,7 @@ import org.jsoup.Jsoup
 
 internal object PublicShareParser {
     fun parse(provider: Provider, body: String): Conversation? = when (provider) {
-        Provider.CLAUDE -> parseClaude(body)
+        Provider.CLAUDE -> (json(body) as? JsonObject)?.let(::parseClaude)
         Provider.GROK -> parseGrok(body)
         Provider.DEEPSEEK -> parseDeepSeek(body)
         Provider.PERPLEXITY -> parsePerplexity(body)
@@ -17,8 +17,7 @@ internal object PublicShareParser {
         else -> null
     }
 
-    private fun parseClaude(body: String): Conversation? {
-        val root = json(body) as? JsonObject ?: return null
+    internal fun parseClaude(root: JsonObject): Conversation? {
         val rows = root.rows("chat_messages") ?: return null
         val transcript = Transcript(root.text("snapshot_name"), Provider.CLAUDE)
         for (row in rows) {
