@@ -142,6 +142,9 @@ private fun ArchiveScreen(model: ArchiveViewModel) {
             if (archive == null) {
                 Text("Sohbet bağlantısını yapıştırın veya Android paylaşım menüsünden AI Chat Archiver’ı seçin.")
             } else {
+                if (archive.mediaMessageCount > 0) {
+                    Text(mediaArchiveNotice(archive.mediaMessageCount))
+                }
                 if (archive.incomplete) {
                     Text("Paylaşım içeriği eksik olabilir. Kaydetmeden önce önizlemeyi kontrol edin.",
                         color = MaterialTheme.colorScheme.error)

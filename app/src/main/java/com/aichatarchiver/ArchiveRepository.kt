@@ -12,7 +12,7 @@ import java.security.MessageDigest
 import java.util.Base64
 import javax.net.ssl.HttpsURLConnection
 
-data class Archive(val link: ShareLink, val title: String, val markdown: String, val incomplete: Boolean) {
+data class Archive(val link: ShareLink, val title: String, val markdown: String, val incomplete: Boolean, val mediaMessageCount: Int = 0) {
     val legacyFilename: String get() = "${link.provider.slug}-${link.id}.md"
 
     private val filenameStem: String = title
@@ -43,7 +43,7 @@ class ArchiveRepository {
             Provider.GEMINI -> GeminiConversationParser().also {
                 val conversation = fetchGeminiShare(link, it, settings)
                 if (conversation != null && conversation.messages.isNotEmpty()) {
-                    return Archive(link, conversation.title, conversation.markdown(link), conversation.needsWarning)
+                    return Archive(link, conversation.title, conversation.markdown(link), conversation.needsWarning, conversation.mediaMessageCount)
                 }
             }
         }
@@ -56,7 +56,7 @@ class ArchiveRepository {
                     if (conversation.messages.isEmpty()) {
                         throw ArchiveException("Sohbet içeriği bulunamadı. Bağlantı kaldırılmış, giriş gerektiriyor veya sağlayıcının paylaşım biçimi değişmiş olabilir.")
                     }
-                    return Archive(link, conversation.title, conversation.markdown(link), conversation.needsWarning)
+                    return Archive(link, conversation.title, conversation.markdown(link), conversation.needsWarning, conversation.mediaMessageCount)
                 }
                 301, 302, 303, 307, 308 -> {
                     val location = response.location ?: throw ArchiveException("Paylaşım yönlendirmesi eksik.")

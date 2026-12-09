@@ -68,6 +68,7 @@ class ChatGptConversationParser : ConversationParser {
             ?: conversation.obj("sharedContent")?.get("title")?.string()?.takeIf(String::isNotBlank)
             ?: fallbackTitle
         var incomplete = data.get("isConversationStreaming")?.toString() == "true"
+        var mediaMessageCount = 0
         val messages = rows.mapNotNull { value ->
             val row = value as? JsonObject ?: return@mapNotNull null
             val role = role(row.get("role")?.string()) ?: return@mapNotNull null
@@ -80,14 +81,21 @@ class ChatGptConversationParser : ConversationParser {
                 ?: row.get("renderedHtml")?.string()?.takeIf(String::isNotBlank)?.let {
                     HtmlMarkdown.convert(Jsoup.parseBodyFragment(it, "https://chatgpt.com/").body())
                 }
-            val attachments = sequenceOf("attachments", "fileAttachments", "images")
-                .mapNotNull { row.get(it) as? JsonArray }.any { !it.isEmpty }
-            if (text.isNullOrBlank() || attachments) incomplete = true
-            if (text.isNullOrBlank()) null else Message(role, text)
+            val hasMedia = sequenceOf("attachments", "fileAttachments", "images", "publicGeneratedImages", "maskedUploads")
+                .mapNotNull { row.get(it) as? JsonArray }.any { !it.isEmpty } ||
+                (text.isNullOrBlank() && row.get("maskedUploads") is JsonArray)
+            if (hasMedia) {
+                mediaMessageCount++
+                val note = "*[Dosya veya görsel arşive eklenmedi.]*"
+                Message(role, if (text.isNullOrBlank()) note else "$text\n\n$note")
+            } else if (text.isNullOrBlank()) {
+                incomplete = true
+                null
+            } else Message(role, text)
         }
         val expectedUsers = conversation.get("userMessageCount")?.toString()?.toIntOrNull()
         if (expectedUsers != null && expectedUsers != messages.count { it.role == Role.USER }) incomplete = true
-        return Conversation(title, messages, incomplete)
+        return Conversation(title, messages, incomplete, mediaMessageCount)
     }
 
     private fun findMapping(value: JsonElement, depth: Int): JsonObject? {

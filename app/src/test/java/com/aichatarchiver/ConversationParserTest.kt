@@ -55,6 +55,25 @@ class ChatGptConversationParserTest {
         assertFalse(conversation.needsWarning)
     }
 
+    @Test fun keepsMediaOnlyMessagesAndAllowsConsecutiveAssistantMessages() {
+        val html = """
+            <script id="__WEB_MOBILE_DATA__" type="application/json">{
+              "conversation":{"userMessageCount":2,"messages":[
+                {"role":"user","content":"Soru"},
+                {"role":"assistant","content":"İlk yanıt"},
+                {"role":"assistant","content":"Devamı","maskedUploads":[]},
+                {"role":"user","content":"","maskedUploads":[]},
+                {"role":"assistant","content":"","publicGeneratedImages":[{}]}
+              ]}
+            }</script>
+        """.trimIndent()
+        val conversation = parser.parse(html)
+        assertEquals(5, conversation.messages.size)
+        assertEquals(2, conversation.mediaMessageCount)
+        assertFalse(conversation.needsWarning)
+        assertTrue(conversation.messages.last().markdown.contains("görsel"))
+    }
+
     @Test fun warnsAboutMissingMessagePartsAndUnavailablePages() {
         val html = """
             <script id="__NEXT_DATA__">{"current_node":"a","mapping":{

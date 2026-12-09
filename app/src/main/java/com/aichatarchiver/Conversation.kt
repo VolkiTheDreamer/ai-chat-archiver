@@ -36,16 +36,19 @@ enum class Role(val heading: String) { USER("Kullanıcı"), ASSISTANT("Asistan")
 
 data class Message(val role: Role, val markdown: String)
 
-data class Conversation(val title: String, val messages: List<Message>, val incomplete: Boolean = false) {
+data class Conversation(
+    val title: String, val messages: List<Message>, val incomplete: Boolean = false,
+    val mediaMessageCount: Int = 0
+) {
     val needsWarning: Boolean get() = incomplete || messages.isEmpty() ||
-        messages.first().role != Role.USER || messages.last().role != Role.ASSISTANT ||
-        messages.zipWithNext().any { (first, second) -> first.role == second.role }
+        messages.first().role != Role.USER || messages.last().role != Role.ASSISTANT
 
     fun markdown(link: ShareLink): String = buildString {
         appendLine("# ${escapeText(title.replace(Regex("\\s+"), " "))}")
         appendLine()
         appendLine("Kaynak: [${link.provider.label}](${link.uri})")
         if (needsWarning) appendLine("\n> Uyarı: Paylaşım içeriği eksik olabilir.")
+        if (mediaMessageCount > 0) appendLine("\n> ${mediaArchiveNotice(mediaMessageCount)}")
         messages.forEach { message ->
             appendLine("\n## ${message.role.heading}\n")
             appendLine(message.markdown)
@@ -58,3 +61,5 @@ class ArchiveException(message: String) : Exception(message)
 interface ConversationParser {
     fun parse(html: String): Conversation
 }
+
+internal fun mediaArchiveNotice(count: Int) = "$count mesajdaki dosya veya görsel Markdown arşivine eklenmedi."
