@@ -55,6 +55,25 @@ class ChatGptConversationParserTest {
         assertFalse(conversation.needsWarning)
     }
 
+    @Test fun rendersSharedWritingBlocksAsMarkdownAndKeepsSurroundingText() {
+        val first = """{"fallbackMarkdown":"","sharedWritingBlock":{"kind":"writing","subject":"Takım * güncellemesi","content":"Merhaba ekip,\n\n## Durum\n- Test tamamlandı."}}"""
+        val second = """{"fallbackMarkdown":"Yedek metin","sharedWritingBlock":{"kind":"writing","content":""}}"""
+        val ordinaryJson = """{"content":"örnek"}"""
+        val content = "Önce\n\n\uE212$first\uE213\n\nAra\n\n\uE212$second\uE213\n\n$ordinaryJson"
+        val html = """<script id="__WEB_MOBILE_DATA__">{"conversation":{"messages":[
+            {"role":"user","content":"Bir taslak yaz."},
+            {"role":"assistant","content":${Gson().toJson(content)}}
+        ]}}</script>"""
+        val conversation = parser.parse(html)
+        val markdown = conversation.messages.last().markdown
+        assertTrue(markdown.contains("**Konu:** Takım \\* güncellemesi"))
+        assertTrue(markdown.contains("Merhaba ekip,\n\n## Durum\n- Test tamamlandı."))
+        assertTrue(markdown.contains("Yedek metin"))
+        assertTrue(markdown.startsWith("Önce") && markdown.endsWith(ordinaryJson))
+        assertFalse(markdown.contains("sharedWritingBlock"))
+        assertFalse(conversation.needsWarning)
+    }
+
     @Test fun keepsMediaOnlyMessagesAndAllowsConsecutiveAssistantMessages() {
         val html = """
             <script id="__WEB_MOBILE_DATA__" type="application/json">{

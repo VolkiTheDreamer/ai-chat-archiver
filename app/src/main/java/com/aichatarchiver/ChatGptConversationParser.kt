@@ -8,6 +8,30 @@ import org.jsoup.Jsoup
 
 class ChatGptConversationParser : ConversationParser {
     override fun parse(html: String): Conversation {
+        val conversation = parseConversation(html)
+        var missingWritingBlock = false
+        val messages = conversation.messages.map { message ->
+            if (message.role != Role.ASSISTANT) return@map message
+            val markdown = writingBlock.replace(message.markdown) { match ->
+                val payload = parseJson(match.groupValues[1]) as? JsonObject
+                val block = payload?.obj("sharedWritingBlock") ?: return@replace match.value
+                val body = block.get("content")?.string()?.takeIf(String::isNotBlank)
+                    ?: payload.get("fallbackMarkdown")?.string()?.takeIf(String::isNotBlank)
+                if (body == null) {
+                    missingWritingBlock = true
+                    return@replace "\n\n*[Yazım bloğunun içeriği paylaşımda bulunamadı.]*\n\n"
+                }
+                val subject = block.get("subject")?.string()?.trim()?.takeIf(String::isNotEmpty)
+                    ?.replace(Regex("\\s+"), " ")
+                val heading = if (subject == null) "" else "**Konu:** ${escapeText(subject)}\n\n"
+                "\n\n$heading${body.trimEnd()}\n\n"
+            }
+            if (markdown == message.markdown) message else message.copy(markdown = markdown.trim())
+        }
+        return conversation.copy(messages = messages, incomplete = conversation.incomplete || missingWritingBlock)
+    }
+
+    private fun parseConversation(html: String): Conversation {
         val document = Jsoup.parse(html, "https://chatgpt.com/")
         val title = document.selectFirst("meta[property=og:title]")?.attr("content")
             ?.removePrefix("ChatGPT - ")?.takeIf(String::isNotBlank) ?: "ChatGPT sohbeti"
@@ -192,6 +216,7 @@ class ChatGptConversationParser : ConversationParser {
     }
 
     private companion object {
+        val writingBlock = Regex("\uE212([^\uE213]*)\uE213")
         val enqueue = Regex("""streamController\.enqueue\(("(?:\\.|[^"\\]++)*+")\)""")
     }
 }
