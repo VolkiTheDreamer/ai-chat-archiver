@@ -52,7 +52,11 @@ class ArchiveViewModel(application: Application) : AndroidViewModel(application)
         val link = ShareLink.from(text)
         mutableState.update { it.copy(linkText = link?.uri?.toString() ?: text, archive = null, busy = false) }
         if (link == null) {
-            show("Bir ChatGPT veya Gemini paylaşım bağlantısı girin.", error = true)
+            show(
+                if (text.isBlank()) "Paylaşımda bağlantı bulunamadı. Sohbetin paylaşım bağlantısını kopyalayıp yapıştırın."
+                else "Herkese açık sohbet paylaşım bağlantısı girin. Desteklenenler: ${Provider.supportedNames}.",
+                error = true
+            )
             return
         }
         val settings = state.value.importSettings

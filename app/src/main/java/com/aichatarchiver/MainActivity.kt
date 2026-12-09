@@ -83,10 +83,22 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun acceptShare(intent: Intent) {
-        if (intent.action == Intent.ACTION_SEND && intent.type == "text/plain") {
-            val text = intent.getCharSequenceExtra(Intent.EXTRA_TEXT)
-                ?: intent.clipData?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.text
-            model.import(text?.toString().orEmpty())
+        if (intent.action == Intent.ACTION_SEND && intent.type?.startsWith("text/") == true) {
+            val clip = intent.clipData
+            val texts = buildList {
+                intent.getCharSequenceExtra(Intent.EXTRA_TEXT)?.let { add(it.toString()) }
+                intent.getStringExtra(Intent.EXTRA_HTML_TEXT)?.let { add(it) }
+                intent.getCharSequenceExtra(Intent.EXTRA_SUBJECT)?.let { add(it.toString()) }
+                if (clip != null) {
+                    for (index in 0 until clip.itemCount) {
+                        val item = clip.getItemAt(index)
+                        item.text?.let { add(it.toString()) }
+                        item.htmlText?.let { add(it) }
+                        item.uri?.takeIf { it.scheme == "https" }?.let { add(it.toString()) }
+                    }
+                }
+            }
+            model.import(texts.joinToString("\n"))
         }
     }
 }
@@ -119,7 +131,7 @@ private fun ArchiveScreen(model: ArchiveViewModel) {
             OutlinedTextField(
                 value = state.linkText,
                 onValueChange = model::editLink,
-                label = { Text("ChatGPT veya Gemini paylaşım bağlantısı") },
+                label = { Text("Sohbet paylaşım bağlantısı") },
                 modifier = Modifier.fillMaxWidth(),
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri, imeAction = ImeAction.Go),
                 keyboardActions = KeyboardActions(onGo = { if (!state.busy) model.import() }),

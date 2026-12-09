@@ -1,6 +1,6 @@
 # AI Chat Archiver
 
-AI Chat Archiver, ChatGPT ve Gemini paylaşım bağlantılarını Android 10 (API 29) ve üzeri cihazlarda Markdown olarak arşivler. Kotlin, Jetpack Compose, Material 3 ve MVVM kullanır.
+AI Chat Archiver, ChatGPT, Gemini, Claude, Grok, DeepSeek, Perplexity, Poe ve Qwen paylaşım bağlantılarını Android 10 (API 29) ve üzeri cihazlarda Markdown olarak arşivler. Kotlin, Jetpack Compose, Material 3 ve MVVM kullanır.
 
 ## Telefona kurulum
 
@@ -12,19 +12,19 @@ Gradle debug APK’yı derleme ortamının debug anahtarıyla imzalar. Farklı o
 
 ## Kullanım
 
-1. ChatGPT veya Gemini’de sohbetin paylaşım bağlantısını oluşturun. Android paylaşım menüsünden **AI Chat Archiver** uygulamasını seçin veya bağlantıyı uygulamaya yapıştırıp **Sohbeti içe aktar** düğmesine dokunun.
+1. Desteklenen bir sağlayıcıda sohbetin herkese açık paylaşım bağlantısını oluşturun. Gemini’de kişisel `/app/…` adresi yerine sohbetin **Paylaş** menüsünü kullanın. Android paylaşım menüsünden **AI Chat Archiver** uygulamasını seçin veya bağlantıyı uygulamaya yapıştırıp **Sohbeti içe aktar** düğmesine dokunun.
 2. **Markdown önizlemesi** içeriği biçimli gösterir. **Kaynak** düğmesi Markdown metnini açar. Eksik içerik uyarısı görürseniz kaydetmeden önce mesajları kontrol edin.
 3. **Markdown dosyasını kaydet** düğmesiyle Android dosya seçicisinde cihazda bir klasör seçin. Örneğin **İndirilenler** klasörünü seçin. Android dosya erişim iznini koruduğu sürece aynı bağlantıyı tekrar kaydetmek mevcut dosyayı günceller.
 4. GitHub için varsayılan dalı bulunan bir public veya private depo kullanın. Fine-grained personal access token oluşturup yalnızca bu depoyu seçin ve **Repository permissions → Contents → Read and write** izni verin.
 5. **GitHub ayarları** ekranına `sahip/depo` ile anahtarı girip kaydedin. Sonraki açılışta depo alanı doldurulur ve kayıtlı anahtar maskeli görünür. **Anahtarı değiştir** ile yeni bir anahtar girebilirsiniz. **GitHub’a yükle** düğmesini kullanıp hedefi onaylayın. Public depolardaki arşivler herkes tarafından görülebilir.
 
-**İçe aktarma ayarları** ekranında sağlayıcı yanıtı boyut sınırını (1–128 MB, varsayılan 32 MB) ve okuma zaman aşımını (5–600 saniye, varsayılan 60 saniye) değiştirebilirsiniz. Zaman aşımı, veri gelmeden beklenecek süreyi belirler. Kaydedilen değerler ChatGPT ve Gemini paylaşımları için sonraki içe aktarmalarda kullanılır.
+**İçe aktarma ayarları** ekranında sağlayıcı yanıtı boyut sınırını (1–128 MB, varsayılan 32 MB) ve okuma zaman aşımını (5–600 saniye, varsayılan 60 saniye) değiştirebilirsiniz. Zaman aşımı, veri gelmeden beklenecek süreyi belirler. Kaydedilen değerler sonraki içe aktarmalarda kullanılır.
 
 Yeni dosyalar sohbet başlığını kullanır. GitHub dosyalarının adında, aynı başlıklı sohbetleri ayırt eden kısa bir ek bulunur. Aynı bağlantı tekrar yüklendiğinde uygulama mevcut dosyanın SHA değerini alıp dosyayı deponun varsayılan dalında günceller. Eski sürümlerde kimlikle adlandırılan mevcut dosyalar kendi adlarıyla güncellenir.
 
 ## Veri akışı ve desteklenen içerik
 
-Uygulama paylaşım içeriğini doğrudan ilgili sağlayıcıdan HTTPS üzerinden alır. ChatGPT’de paylaşım sayfasındaki sohbet verisini, Gemini’de ise herkese açık paylaşım arayüzünün kullandığı Google uç noktasını okur. Ayrıştırma ve önizleme telefonda çalışır. Önizleme ağ ve JavaScript erişimi kapalı olarak oluşturulur. Arşiv, kullanıcı yüklemeyi onayladığında GitHub API’ye gönderilir. Yerel dosya hedefini Android dosya seçicisinden kullanıcı belirler. Uygulama telemetri veya harici arka uç kullanmaz.
+Uygulama paylaşım içeriğini doğrudan ilgili sağlayıcıdan HTTPS üzerinden alır. Sohbeti sağlayıcının paylaşım sayfasından veya herkese açık paylaşım uç noktasından okur. Microsoft Copilot ve diğer listelenmeyen sağlayıcıların paylaşım biçimleri henüz desteklenmez. Ayrıştırma ve önizleme telefonda çalışır. Önizleme ağ ve JavaScript erişimi kapalı olarak oluşturulur. Arşiv, kullanıcı yüklemeyi onayladığında GitHub API’ye gönderilir. Yerel dosya hedefini Android dosya seçicisinden kullanıcı belirler. Uygulama telemetri veya harici arka uç kullanmaz.
 
 GitHub anahtarı Android Keystore’da oluşturulan AES-256 anahtarıyla GCM modunda şifrelenir. Şifreli değer uygulamanın özel depolama alanında saklanır. **GitHub ayarları → Kayıtlı anahtarı sil** anahtarı cihazdan kaldırır.
 

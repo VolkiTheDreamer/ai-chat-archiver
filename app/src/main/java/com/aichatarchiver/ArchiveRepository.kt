@@ -37,31 +37,36 @@ data class Archive(val link: ShareLink, val title: String, val markdown: String,
 data class GitHubTarget(val repository: String, val token: String)
 
 class ArchiveRepository {
-    fun import(link: ShareLink, settings: ImportSettings = ImportSettings()): Archive {
+    fun import(shared: ShareLink, settings: ImportSettings = ImportSettings()): Archive {
+        val link = if (shared.googleShortLink) resolveGoogleShare(shared, settings) else shared
+        val endpoint = publicShareEndpoint(link)
+        if (endpoint != null) {
+            val response = request(
+                endpoint, limit = settings.responseLimitBytes, readTimeoutMillis = settings.readTimeoutMillis,
+                acceptJson = link.provider != Provider.POE
+            )
+            if (response.status != 200) {
+                throw ArchiveException("${link.provider.label} paylaşım içeriğine erişilemedi (HTTP ${response.status}).")
+            }
+            return archive(link, PublicShareParser.parse(link.provider, response.body))
+        }
         val parser = when (link.provider) {
             Provider.CHATGPT -> ChatGptConversationParser()
             Provider.GEMINI -> GeminiConversationParser().also {
                 val conversation = fetchGeminiShare(link, it, settings)
-                if (conversation != null && conversation.messages.isNotEmpty()) {
-                    return Archive(link, conversation.title, conversation.markdown(link), conversation.needsWarning, conversation.mediaMessageCount)
-                }
+                if (conversation != null && conversation.messages.isNotEmpty()) return archive(link, conversation)
             }
+            else -> error("Missing public share endpoint")
         }
         var uri = link.uri
         repeat(5) {
             val response = request(uri, limit = settings.responseLimitBytes, readTimeoutMillis = settings.readTimeoutMillis)
             when (response.status) {
-                HttpURLConnection.HTTP_OK -> {
-                    val conversation = parser.parse(response.body)
-                    if (conversation.messages.isEmpty()) {
-                        throw ArchiveException("Sohbet içeriği bulunamadı. Bağlantı kaldırılmış, giriş gerektiriyor veya sağlayıcının paylaşım biçimi değişmiş olabilir.")
-                    }
-                    return Archive(link, conversation.title, conversation.markdown(link), conversation.needsWarning, conversation.mediaMessageCount)
-                }
+                HttpURLConnection.HTTP_OK -> return archive(link, parser.parse(response.body))
                 301, 302, 303, 307, 308 -> {
                     val location = response.location ?: throw ArchiveException("Paylaşım yönlendirmesi eksik.")
                     val redirect = runCatching { uri.resolve(location) }.getOrNull()
-                    if (redirect?.scheme != "https" || ShareLink.from(redirect.toString()) != link) {
+                    if (redirect?.scheme != "https" || ShareLink.fromUri(redirect) != link) {
                         throw ArchiveException("Paylaşım bağlantısı erişilebilir değil veya giriş gerektiriyor.")
                     }
                     if (redirect == uri) throw ArchiveException("Paylaşım bağlantısı art arda yönlendirildi.")
@@ -71,6 +76,46 @@ class ArchiveRepository {
             }
         }
         throw ArchiveException("Paylaşım bağlantısı art arda yönlendirildi.")
+    }
+
+    private fun archive(link: ShareLink, conversation: Conversation?): Archive {
+        if (conversation == null || conversation.messages.isEmpty()) {
+            throw ArchiveException("${link.provider.label} sohbet içeriği bulunamadı. Bağlantı kaldırılmış, giriş gerektiriyor veya paylaşım biçimi değişmiş olabilir.")
+        }
+        return Archive(link, conversation.title, conversation.markdown(link), conversation.needsWarning, conversation.mediaMessageCount)
+    }
+
+    private fun publicShareEndpoint(link: ShareLink): URI? {
+        val id = encodeComponent(link.id)
+        return when (link.provider) {
+            Provider.CLAUDE -> URI("https://claude.ai/api/chat_snapshots/$id")
+            Provider.GROK -> URI("https://grok.com/rest/app-chat/share_links/$id")
+            Provider.DEEPSEEK -> URI("https://chat.deepseek.com/api/v0/share/content?share_id=$id")
+            Provider.PERPLEXITY -> URI("https://www.perplexity.ai/rest/thread/$id")
+            Provider.QWEN -> URI("https://chat.qwen.ai/api/v2/chats/share/$id")
+            Provider.POE -> link.uri
+            Provider.CHATGPT, Provider.GEMINI -> null
+        }
+    }
+
+    private fun resolveGoogleShare(link: ShareLink, settings: ImportSettings): ShareLink {
+        var uri = link.uri
+        for (attempt in 1..4) {
+            val response = request(
+                uri, limit = 0, readTimeoutMillis = settings.readTimeoutMillis, readBody = false
+            )
+            if (response.status !in setOf(301, 302, 303, 307, 308)) break
+            val location = response.location ?: break
+            val redirect = runCatching { uri.resolve(location) }.getOrNull() ?: break
+            val target = ShareLink.fromUri(redirect)
+            if (target?.provider != Provider.GEMINI) {
+                throw ArchiveException("Google kısa bağlantısı bir Gemini sohbet paylaşımına gitmiyor.")
+            }
+            if (!target.googleShortLink) return target
+            if (target.uri == uri) throw ArchiveException("Google kısa bağlantısında yönlendirme döngüsü var.")
+            uri = target.uri
+        }
+        throw ArchiveException("Google kısa bağlantısı çözülemedi. Gemini’de sohbeti paylaşarak oluşturduğun bağlantıyı kullan.")
     }
 
     private fun fetchGeminiShare(
@@ -150,7 +195,8 @@ class ArchiveRepository {
 
     private fun request(
         uri: URI, token: String? = null, body: String? = null, limit: Int,
-        readTimeoutMillis: Int = 25_000, geminiRpc: Boolean = false
+        readTimeoutMillis: Int = 25_000, geminiRpc: Boolean = false,
+        acceptJson: Boolean = false, readBody: Boolean = true
     ): Response {
         val connection = uri.toURL().openConnection() as HttpsURLConnection
         try {
@@ -160,7 +206,8 @@ class ArchiveRepository {
             connection.setRequestProperty("User-Agent", if (token == null && !geminiRpc) HTML_USER_AGENT else "AI-Chat-Archiver/1.0")
             if (token == null) {
                 if (!geminiRpc) {
-                    connection.setRequestProperty("Accept", "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8")
+                    connection.setRequestProperty("Accept", if (acceptJson) "application/json" else
+                        "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8")
                     connection.setRequestProperty("Accept-Language", "en-US,en;q=0.9")
                 }
             } else {
@@ -182,7 +229,7 @@ class ArchiveRepository {
                 connection.outputStream.use { it.write(bytes) }
             }
             val status = connection.responseCode
-            val payload = if (status == 200 && (body == null || geminiRpc)) {
+            val payload = if (readBody && status == 200 && (body == null || geminiRpc)) {
                 connection.inputStream.use { input ->
                     val output = ByteArrayOutputStream()
                     val buffer = ByteArray(8192)

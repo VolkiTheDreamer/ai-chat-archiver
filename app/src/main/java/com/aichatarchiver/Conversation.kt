@@ -2,33 +2,65 @@ package com.aichatarchiver
 
 import java.net.URI
 
-enum class Provider(val label: String, val slug: String) {
-    CHATGPT("ChatGPT", "chatgpt"), GEMINI("Gemini", "gemini")
+enum class Provider(val label: String, val slug: String, val host: String, val sharePath: String) {
+    CHATGPT("ChatGPT", "chatgpt", "chatgpt.com", "/share/"),
+    GEMINI("Gemini", "gemini", "gemini.google.com", "/share/"),
+    CLAUDE("Claude", "claude", "claude.ai", "/share/"),
+    GROK("Grok", "grok", "grok.com", "/share/"),
+    DEEPSEEK("DeepSeek", "deepseek", "chat.deepseek.com", "/share/"),
+    PERPLEXITY("Perplexity", "perplexity", "www.perplexity.ai", "/search/"),
+    POE("Poe", "poe", "poe.com", "/s/"),
+    QWEN("Qwen", "qwen", "chat.qwen.ai", "/s/");
+
+    companion object {
+        val supportedNames: String get() = entries.joinToString { it.label }
+    }
 }
 
-data class ShareLink(val provider: Provider, val id: String) {
-    val uri: URI get() = when (provider) {
-        Provider.CHATGPT -> URI("https://chatgpt.com/share/$id")
-        Provider.GEMINI -> URI("https://gemini.google.com/share/$id")
+data class ShareLink(val provider: Provider, val id: String, val googleShortLink: Boolean = false) {
+    val uri: URI get() = if (googleShortLink) {
+        URI("https://share.google/$id")
+    } else {
+        URI("https", provider.host, provider.sharePath + id, null)
     }
 
     companion object {
-        fun from(text: String): ShareLink? = Regex("""https://[^\s<>"']+""", RegexOption.IGNORE_CASE)
-            .findAll(text).firstNotNullOfOrNull { match ->
-                val uri = runCatching { URI(match.value.trimEnd('.', ',', ')', ']', '!', ';')) }
-                    .getOrNull() ?: return@firstNotNullOfOrNull null
-                if (uri.userInfo != null || uri.port != -1) return@firstNotNullOfOrNull null
-                val host = uri.host?.lowercase()
-                val provider = when (host) {
-                    "chatgpt.com", "chat.openai.com" -> Provider.CHATGPT
-                    "gemini.google.com", "g.co" -> Provider.GEMINI
-                    else -> return@firstNotNullOfOrNull null
-                }
-                val prefix = if (host == "g.co") "/gemini/share/" else "/share/"
-                val id = Regex("${prefix}([A-Za-z0-9_-]{4,128})/?")
-                    .matchEntire(uri.rawPath)?.groupValues?.get(1) ?: return@firstNotNullOfOrNull null
-                ShareLink(provider, id)
+        private val urls = Regex(
+            """(?<![\w@.:/=-])(?:https://|(?:[a-z0-9-]+\.)+[a-z]{2,}(?=/))[^\s<>"'\u200B-\u200F\u202A-\u202E\u2066-\u2069]+""",
+            RegexOption.IGNORE_CASE
+        )
+        private val ordinaryId = Regex("[A-Za-z0-9_.=-]{4,240}")
+        private val perplexityId = Regex("""[\p{L}\p{M}\p{N}_.%-]{6,240}""")
+
+        fun from(text: String): ShareLink? = urls.findAll(text).firstNotNullOfOrNull { match ->
+            val value = match.value.trimEnd('.', ',', ')', ']', '!', ';', '}', '’', '”')
+            val uri = runCatching { URI(if (value.startsWith("https://", true)) value else "https://$value") }
+                .getOrNull() ?: return@firstNotNullOfOrNull null
+            fromUri(uri)
+        }
+
+        internal fun fromUri(uri: URI): ShareLink? {
+            if (!uri.scheme.equals("https", true) || uri.userInfo != null || uri.port != -1) return null
+            val host = uri.host?.lowercase()?.removePrefix("www.") ?: return null
+            val path = uri.path?.trimEnd('/') ?: return null
+            val provider = when (host) {
+                "chat.openai.com" -> Provider.CHATGPT
+                "chat.qwenlm.ai" -> Provider.QWEN
+                "g.co", "share.google" -> Provider.GEMINI
+                else -> Provider.entries.firstOrNull { it.host.removePrefix("www.") == host } ?: return null
             }
+            val prefix = when (host) {
+                "g.co" -> "/gemini/share/"
+                "share.google" -> "/"
+                Provider.GEMINI.host -> Regex("^/(?:u/[0-9]+/)?share/").find(path)?.value ?: return null
+                else -> if (provider == Provider.QWEN && path.startsWith("/share/chat/")) "/share/chat/" else provider.sharePath
+            }
+            if (!path.startsWith(prefix)) return null
+            val id = path.removePrefix(prefix)
+            val validId = if (provider == Provider.PERPLEXITY) perplexityId else ordinaryId
+            if (!validId.matches(id) || id.all { it == '.' }) return null
+            return ShareLink(provider, id, googleShortLink = host == "share.google")
+        }
     }
 }
 
