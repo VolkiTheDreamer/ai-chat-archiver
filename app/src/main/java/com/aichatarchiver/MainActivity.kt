@@ -180,7 +180,7 @@ private fun ArchiveScreen(model: ArchiveViewModel) {
             title = { Text("GitHub’a yükle") },
             text = {
                 val warning = if (state.archive?.incomplete == true) "\n\nPaylaşım içeriği eksik olabilir." else ""
-                Text("Önizlemedeki sohbet, ${state.repository} deposuna Markdown dosyası olarak gönderilecek.$warning")
+                Text("Önizlemedeki sohbet, ${state.repository} deposuna Markdown dosyası olarak gönderilecek. Depoya erişebilen kişiler arşivi görebilir.$warning")
             },
             confirmButton = { TextButton(onClick = { confirmUpload = false; model.upload() }) { Text("Yükle") } },
             dismissButton = { TextButton(onClick = { confirmUpload = false }) { Text("Vazgeç") } }
@@ -197,19 +197,27 @@ private fun GitHubSettings(
 ) {
     var repository by remember { mutableStateOf(state.repository) }
     var token by remember { mutableStateOf("") }
+    var replacingToken by remember { mutableStateOf(false) }
+    val showSavedToken = state.hasToken && !replacingToken
     AlertDialog(
         onDismissRequest = dismiss,
         title = { Text("GitHub ayarları") },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                OutlinedTextField(repository, { repository = it }, label = { Text("Private depo (sahip/depo)") }, singleLine = true)
+                OutlinedTextField(repository, { repository = it }, label = { Text("GitHub deposu (sahip/depo)") }, singleLine = true)
                 OutlinedTextField(
-                    token, { token = it }, label = { Text(if (state.hasToken) "Yeni erişim anahtarı" else "Erişim anahtarı") },
-                    singleLine = true, visualTransformation = PasswordVisualTransformation(),
+                    value = if (showSavedToken) "••••••••" else token,
+                    onValueChange = { token = it },
+                    label = { Text(if (showSavedToken) "Kayıtlı erişim anahtarı" else "Erişim anahtarı") },
+                    readOnly = showSavedToken,
+                    singleLine = true,
+                    visualTransformation = PasswordVisualTransformation(),
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password)
                 )
                 if (state.hasToken) {
-                    Text("Anahtar kayıtlı. Aynı anahtarı kullanmak için bu alanı boş bırakın.")
+                    if (showSavedToken) {
+                        TextButton(onClick = { replacingToken = true }) { Text("Anahtarı değiştir") }
+                    }
                     TextButton(onClick = clear) { Text("Kayıtlı anahtarı sil") }
                 } else {
                     Text("Yalnızca bu depoya erişen, Contents yazma iznine sahip bir anahtar kullanın.")

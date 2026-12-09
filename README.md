@@ -15,14 +15,14 @@ Gradle debug APK’yı derleme ortamının debug anahtarıyla imzalar. Farklı o
 1. ChatGPT veya Gemini’de sohbetin paylaşım bağlantısını oluşturun. Android paylaşım menüsünden **AI Chat Archiver** uygulamasını seçin veya bağlantıyı uygulamaya yapıştırıp **Sohbeti içe aktar** düğmesine dokunun.
 2. **Markdown önizlemesi** içeriği biçimli gösterir. **Kaynak** düğmesi Markdown metnini açar. Eksik içerik uyarısı görürseniz kaydetmeden önce mesajları kontrol edin.
 3. **Markdown dosyasını kaydet** düğmesiyle Android dosya seçicisinde cihazda bir klasör seçin. Örneğin **İndirilenler** klasörünü seçin. Android dosya erişim iznini koruduğu sürece aynı bağlantıyı tekrar kaydetmek mevcut dosyayı günceller.
-4. GitHub için varsayılan dalı bulunan bir private depo oluşturun. Fine-grained personal access token oluşturup yalnızca bu depoyu seçin ve **Repository permissions → Contents → Read and write** izni verin.
-5. **GitHub ayarları** ekranına `sahip/depo` ile anahtarı girin. **GitHub’a yükle** düğmesini kullanıp hedefi onaylayın.
+4. GitHub için varsayılan dalı bulunan bir public veya private depo kullanın. Fine-grained personal access token oluşturup yalnızca bu depoyu seçin ve **Repository permissions → Contents → Read and write** izni verin.
+5. **GitHub ayarları** ekranına `sahip/depo` ile anahtarı girip kaydedin. Sonraki açılışta depo alanı doldurulur ve kayıtlı anahtar maskeli görünür. **Anahtarı değiştir** ile yeni bir anahtar girebilirsiniz. **GitHub’a yükle** düğmesini kullanıp hedefi onaylayın. Public depolardaki arşivler herkes tarafından görülebilir.
 
 GitHub dosya yolu `conversations/<sağlayıcı>-<paylaşım-kimliği>.md` biçimindedir. Aynı bağlantı tekrar yüklendiğinde uygulama mevcut dosyanın SHA değerini alıp dosyayı deponun varsayılan dalında günceller. Yeniden oluşturulan ve farklı kimlik alan paylaşım bağlantıları ayrı arşivler üretir.
 
 ## Veri akışı ve desteklenen içerik
 
-Uygulama paylaşım içeriğini doğrudan ilgili sağlayıcıdan HTTPS üzerinden alır. ChatGPT’de paylaşım sayfasındaki sohbet verisini, Gemini’de ise herkese açık paylaşım arayüzünün kullandığı Google uç noktasını okur. Ayrıştırma ve önizleme telefonda çalışır. Önizleme ağ ve JavaScript erişimi kapalı olarak oluşturulur. Arşiv, kullanıcı yüklemeyi onayladığında GitHub API’ye gönderilir ve uygulama önce deponun erişim düzeyini doğrular. Yerel dosya hedefini Android dosya seçicisinden kullanıcı belirler. Uygulama telemetri veya harici arka uç kullanmaz.
+Uygulama paylaşım içeriğini doğrudan ilgili sağlayıcıdan HTTPS üzerinden alır. ChatGPT’de paylaşım sayfasındaki sohbet verisini, Gemini’de ise herkese açık paylaşım arayüzünün kullandığı Google uç noktasını okur. Ayrıştırma ve önizleme telefonda çalışır. Önizleme ağ ve JavaScript erişimi kapalı olarak oluşturulur. Arşiv, kullanıcı yüklemeyi onayladığında GitHub API’ye gönderilir. Yerel dosya hedefini Android dosya seçicisinden kullanıcı belirler. Uygulama telemetri veya harici arka uç kullanmaz.
 
 GitHub anahtarı Android Keystore’da oluşturulan AES-256 anahtarıyla GCM modunda şifrelenir. Şifreli değer uygulamanın özel depolama alanında saklanır. **GitHub ayarları → Kayıtlı anahtarı sil** anahtarı cihazdan kaldırır.
 

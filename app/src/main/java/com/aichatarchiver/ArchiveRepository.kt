@@ -78,12 +78,7 @@ class ArchiveRepository {
         val repoUri = "https://api.github.com/repos/$repository"
         val info = github(URI(repoUri), target.token)
         if (info.status != 200) throw githubError(info.status)
-        val metadata = json(info.body)
-        if (metadata.get("private")?.toString() != "true" ||
-            metadata.get("visibility")?.asString != "private") {
-            throw ArchiveException("Arşiv yalnızca private GitHub depolarına yüklenebilir.")
-        }
-        val branch = metadata.get("default_branch")?.asString?.takeIf(String::isNotBlank)
+        val branch = json(info.body).get("default_branch")?.asString?.takeIf(String::isNotBlank)
             ?: throw ArchiveException("GitHub deposunun varsayılan dalı bulunamadı.")
         val fileUri = "$repoUri/contents/conversations/${archive.filename}"
         val encodedBranch = URLEncoder.encode(branch, "UTF-8").replace("+", "%20")
