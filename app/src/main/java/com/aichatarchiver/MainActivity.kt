@@ -117,6 +117,10 @@ class MainActivity : ComponentActivity() {
 private fun ArchiveScreen(model: ArchiveViewModel) {
     val state by model.state.collectAsStateWithLifecycle()
     val context = LocalContext.current
+    val wordWarning = remember(state.matchedWords) {
+        state.matchedWords.takeIf { it.isNotEmpty() }
+            ?.joinToString(", ", prefix = "Markdown’da yasak kelime bulundu.\n")
+    }
     var pasteBrowserText by remember(state.browserImportLink) { mutableStateOf(false) }
     var settings by remember { mutableStateOf(false) }
     var importSettingsOpen by remember { mutableStateOf(false) }
@@ -187,6 +191,7 @@ private fun ArchiveScreen(model: ArchiveViewModel) {
             if (archive == null) {
                 Text("Sohbet bağlantısını yapıştırın veya Android paylaşım menüsünden AI Chat Archiver’ı seçin.")
             } else {
+                wordWarning?.let { SelectableNotice(it, isError = true) }
                 if (archive.mediaMessageCount > 0) {
                     SelectableNotice(mediaArchiveNotice(archive.mediaMessageCount), isError = false)
                 }
@@ -248,7 +253,10 @@ private fun ArchiveScreen(model: ArchiveViewModel) {
             title = { Text("GitHub’a yükle") },
             text = {
                 val warning = if (state.archive?.incomplete == true) "\n\nPaylaşım içeriği eksik olabilir." else ""
-                Text("Önizlemedeki sohbet, ${state.repository} deposuna Markdown dosyası olarak gönderilecek. Depoya erişebilen kişiler arşivi görebilir.$warning")
+                Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    wordWarning?.let { SelectableNotice(it, isError = true) }
+                    Text("Önizlemedeki sohbet, ${state.repository} deposuna Markdown dosyası olarak gönderilecek. Depoya erişebilen kişiler arşivi görebilir.$warning")
+                }
             },
             confirmButton = { TextButton(onClick = { confirmUpload = false; model.upload() }) { Text("Yükle") } },
             dismissButton = { TextButton(onClick = { confirmUpload = false }) { Text("Vazgeç") } }
@@ -355,6 +363,7 @@ private fun ImportSettingsDialog(
 ) {
     var megabytes by remember { mutableStateOf(current.responseLimitMb.toString()) }
     var seconds by remember { mutableStateOf(current.readTimeoutSeconds.toString()) }
+    var forbiddenWords by remember { mutableStateOf(current.forbiddenWords) }
     val limit = megabytes.toIntOrNull()?.takeIf { it in ImportSettings.LIMIT_RANGE }
     val timeout = seconds.toIntOrNull()?.takeIf { it in ImportSettings.TIMEOUT_RANGE }
     AlertDialog(
@@ -379,12 +388,19 @@ private fun ImportSettingsDialog(
                 TextButton(onClick = {
                     megabytes = ImportSettings.DEFAULT_LIMIT.toString()
                     seconds = ImportSettings.DEFAULT_TIMEOUT.toString()
-                }) { Text("Varsayılana dön") }
+                }) { Text("Boyut ve süreyi sıfırla") }
+                OutlinedTextField(
+                    value = forbiddenWords, onValueChange = { forbiddenWords = it },
+                    label = { Text("Yasak kelimeler") },
+                    placeholder = { Text("gizli, parola; proje adı") },
+                    supportingText = { Text("Kelimeleri veya ifadeleri virgül ya da noktalı virgülle ayırın.") },
+                    modifier = Modifier.fillMaxWidth(), minLines = 2, maxLines = 4
+                )
             }
         },
         confirmButton = {
             TextButton(
-                onClick = { if (limit != null && timeout != null) save(ImportSettings(limit, timeout)) },
+                onClick = { if (limit != null && timeout != null) save(ImportSettings(limit, timeout, forbiddenWords)) },
                 enabled = limit != null && timeout != null
             ) { Text("Kaydet") }
         },

@@ -28,6 +28,8 @@ Pano yalnızca ilgili düğmeye dokunduğunuzda okunur. Kaynak dosyası ve pano 
 
 **İçe aktarma ayarları** ekranında sağlayıcı yanıtı boyut sınırını (1–128 MB, varsayılan 32 MB) ve okuma zaman aşımını (5–600 saniye, varsayılan 60 saniye) değiştirebilirsiniz. Zaman aşımı, veri gelmeden beklenecek süreyi belirler. Kaydedilen değerler sonraki içe aktarmalarda kullanılır.
 
+**İçe aktarma ayarları → Yasak kelimeler** alanına `gizli, parola; proje adı` gibi bir liste girip **Kaydet** düğmesine dokunun. Liste cihazdaki SharedPreferences alanında saklanır. Uygulama, açık sohbeti ve sonraki içe aktarmaları kontrol eder. Başlık, bağlantılar ve kod blokları dahil Markdown dosyasının tamamında büyük/küçük harfe bakmadan arama yapar. Bir ifadenin sözcük içinde geçmesi de eşleşme sayılır. Bulunan ifadeler önizleme ekranında ve GitHub yükleme onayında gösterilir. Kaydetmeye veya yüklemeye devam edebilirsiniz. Uyarıları kapatmak için listeyi temizleyip kaydedin.
+
 Yeni dosyalar sohbet başlığını kullanır. GitHub dosyalarının adında, aynı başlıklı sohbetleri ayırt eden kısa bir ek bulunur. Aynı bağlantı tekrar yüklendiğinde uygulama mevcut dosyanın SHA değerini alıp dosyayı deponun varsayılan dalında günceller. Eski sürümlerde kimlikle adlandırılan mevcut dosyalar kendi adlarıyla güncellenir.
 
 ## Veri akışı ve desteklenen içerik

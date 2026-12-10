@@ -19,6 +19,7 @@ import kotlinx.coroutines.withContext
 data class ArchiveState(
     val linkText: String = "",
     val archive: Archive? = null,
+    val matchedWords: List<String> = emptyList(),
     val busy: Boolean = false,
     val notice: String? = null,
     val error: Boolean = false,
@@ -41,7 +42,8 @@ class ArchiveViewModel(application: Application, private val savedState: SavedSt
         hasToken = tokens.hasToken(),
         importSettings = ImportSettings(
             importPreferences.getInt("response_limit", ImportSettings.DEFAULT_LIMIT),
-            importPreferences.getInt("read_timeout", ImportSettings.DEFAULT_TIMEOUT)
+            importPreferences.getInt("read_timeout", ImportSettings.DEFAULT_TIMEOUT),
+            importPreferences.getString("forbidden_words", "").orEmpty()
         )
     ))
     val state = mutableState.asStateFlow()
@@ -57,7 +59,7 @@ class ArchiveViewModel(application: Application, private val savedState: SavedSt
         operation?.cancel()
         savedState.remove<String>("browserShare")
         val link = ShareLink.from(text)
-        mutableState.update { it.copy(linkText = link?.uri?.toString() ?: text, archive = null, busy = false, browserImportLink = null) }
+        mutableState.update { it.copy(linkText = link?.uri?.toString() ?: text, archive = null, matchedWords = emptyList(), busy = false, browserImportLink = null) }
         if (link == null) {
             show(
                 if (text.isBlank()) "Paylaşımda bağlantı bulunamadı. Sohbetin paylaşım bağlantısını kopyalayıp yapıştırın."
@@ -70,7 +72,7 @@ class ArchiveViewModel(application: Application, private val savedState: SavedSt
         runOperation {
             try {
                 val archive = withContext(Dispatchers.IO) { repository.import(link, settings) }
-                mutableState.update { it.copy(archive = archive) }
+                displayArchive(archive)
             } catch (failure: BrowserImportRequired) {
                 savedState["browserShare"] = link.uri.toString()
                 mutableState.update {
@@ -86,10 +88,9 @@ class ArchiveViewModel(application: Application, private val savedState: SavedSt
             show("Sohbetin bağlantısı yerine tarayıcıda görünen sohbet metnini yapıştırın.", error = true)
             return
         }
-        val archive = browserTextArchive(link, title, text)
-        savedState.remove<String>("browserShare")
-        mutableState.update {
-            it.copy(archive = archive, browserImportLink = null, notice = "Tarayıcıdan kopyalanan metin içe aktarıldı.", error = false)
+        runOperation {
+            val archive = withContext(Dispatchers.Default) { browserTextArchive(link, title, text) }
+            displayArchive(archive, "Tarayıcıdan kopyalanan metin içe aktarıldı.")
         }
     }
 
@@ -115,10 +116,16 @@ class ArchiveViewModel(application: Application, private val savedState: SavedSt
         val limit = state.value.importSettings.responseLimitBytes
         runOperation {
             val archive = withContext(Dispatchers.IO) { BrowserImport.snapshot(link, read(link, limit)) }
-            savedState.remove<String>("browserShare")
-            mutableState.update {
-                it.copy(archive = archive, browserImportLink = null, notice = "Claude sohbeti Markdown olarak içe aktarıldı.", error = false)
-            }
+            displayArchive(archive, "Claude sohbeti Markdown olarak içe aktarıldı.")
+        }
+    }
+
+    private suspend fun displayArchive(archive: Archive, notice: String? = null) {
+        val settings = state.value.importSettings
+        val matches = withContext(Dispatchers.Default) { settings.matchingForbiddenWords(archive.markdown) }
+        savedState.remove<String>("browserShare")
+        mutableState.update {
+            it.copy(archive = archive, matchedWords = matches, browserImportLink = null, notice = notice, error = false)
         }
     }
 
@@ -127,12 +134,19 @@ class ArchiveViewModel(application: Application, private val savedState: SavedSt
     }
 
     fun saveImportSettings(settings: ImportSettings) {
+        val previous = state.value
         importPreferences.edit()
             .putInt("response_limit", settings.responseLimitMb)
             .putInt("read_timeout", settings.readTimeoutSeconds)
+            .putString("forbidden_words", settings.forbiddenWords)
             .apply()
         mutableState.update { it.copy(importSettings = settings) }
-        show("İçe aktarma ayarları kaydedildi.")
+        val archive = previous.archive
+        if (archive != null && previous.importSettings.forbiddenWords != settings.forbiddenWords) {
+            runOperation { displayArchive(archive, "İçe aktarma ayarları kaydedildi.") }
+        } else {
+            show("İçe aktarma ayarları kaydedildi.")
+        }
     }
 
     fun prepareExport(): String? {
