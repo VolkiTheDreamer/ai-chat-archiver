@@ -14,8 +14,20 @@ internal fun escapeText(text: String): String =
 internal object HtmlMarkdown {
     fun convert(element: Element): String {
         val content = element.clone()
-        content.select("button, script, style, [hidden], [aria-hidden=true], .code-block-decoration, .code-block-header, .code-block-footer, copy-button").remove()
-        return children(content).trim()
+        content.select("button:not([role=checkbox]), script, style, [hidden], [aria-hidden=true], .code-block-decoration, .code-block-header, .code-block-footer, copy-button").remove()
+        for (box in content.select("input[type=checkbox], [role=checkbox], li[data-checked], li[aria-checked]")) {
+            val checked = box.hasAttr("checked") || box.attr("aria-checked") == "true" ||
+                box.attr("data-checked") == "true" || box.attr("data-state") == "checked"
+            val marker = if (checked) "[x]" else "[ ]"
+            val item = box.closest("li")
+            if (item != null) {
+                item.attr("data-archive-task", marker)
+                if (item != box) box.unwrap()
+            } else {
+                box.tagName("archive-checkbox").attr("data-archive-task", marker)
+            }
+        }
+        return if (content.normalName() in setOf("ul", "ol")) list(content).trim() else children(content).trim()
     }
 
     private fun children(node: Element): String = node.childNodes().joinToString("") { render(it) }
@@ -25,6 +37,7 @@ internal object HtmlMarkdown {
         if (node !is Element) return ""
         val tag = node.normalName()
         return when (tag) {
+            "archive-checkbox" -> "\n\n- " + node.attr("data-archive-task") + " " + children(node).trim()
             "pre" -> codeBlock(node)
             "code" -> inlineCode(node.wholeText())
             "p", "div", "section", "article" -> block(children(node).trim())
@@ -34,14 +47,21 @@ internal object HtmlMarkdown {
             "i", "em" -> wrap(children(node), "*")
             "s", "del" -> wrap(children(node), "~~")
             "a" -> destination(node, "href")?.let { "[${children(node).trim()}](<$it>)" } ?: children(node)
-            "img" -> destination(node, "src")?.let { "![${escapeText(node.attr("alt"))}](<$it>)" }
-                ?: escapeText(node.attr("alt"))
+            "img" -> image(node) ?: escapeText(node.attr("alt").ifBlank { "[Görsel paylaşımda yok]" })
             "blockquote" -> block(children(node).trim().lines().joinToString("\n") { "> $it" })
             "ul", "ol" -> list(node)
             "table" -> table(node)
             "h1", "h2", "h3", "h4", "h5", "h6" -> block("#".repeat(tag.last().digitToInt()) + " " + children(node).trim())
             else -> children(node)
         }
+    }
+
+    fun image(node: Element): String? {
+        val source = listOf("data-src", "src", "data-original").firstNotNullOfOrNull { key ->
+            node.attr(key).takeIf { it.startsWith("data:image/", true) }
+                ?: node.absUrl(key).takeIf { node.attr(key).isNotBlank() && (it.startsWith("https://", true) || it.startsWith("http://", true)) }
+        } ?: return null
+        return imageMarkdown(source, node.attr("alt"))
     }
 
     private fun block(text: String) = if (text.isBlank()) "" else "\n\n$text\n\n"
@@ -86,8 +106,9 @@ internal object HtmlMarkdown {
         val start = node.attr("start").toIntOrNull() ?: 1
         return block(node.children().filter { it.normalName() == "li" }.mapIndexed { index, item ->
             val marker = if (node.normalName() == "ol") "${start + index}. " else "- "
+            val task = item.attr("data-archive-task").let { if (it.isEmpty()) "" else "$it " }
             val parts = children(item).trim().lines()
-            marker + parts.first() + parts.drop(1).joinToString("") { line ->
+            marker + task + parts.first() + parts.drop(1).joinToString("") { line ->
                 "\n" + if (line.isBlank()) "" else " ".repeat(marker.length) + line
             }
         }.joinToString("\n"))

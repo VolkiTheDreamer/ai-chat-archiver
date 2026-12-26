@@ -24,17 +24,17 @@ class GeminiConversationParser : ConversationParser {
                 val turn = element as? JsonArray
                 val prompt = turn?.array(2)?.array(0)
                 val user = prompt?.text(0)
-                val hasAttachments = prompt?.array(4)?.isEmpty == false
-                if (hasAttachments) {
-                    mediaMessageCount++
-                    val note = "*[Dosya veya görsel arşive eklenmedi.]*"
-                    val text = user?.takeIf(String::isNotBlank)?.let { "$it\n\n$note" } ?: note
-                    add(Message(Role.USER, text))
-                } else if (user.isNullOrBlank()) {
-                    incomplete = true
-                } else {
-                    add(Message(Role.USER, user))
+                val question = MessageContent(Provider.GEMINI)
+                question.add(user)
+                prompt?.array(4)?.forEach { attachment ->
+                    val image = (attachment as? JsonArray)?.array(3)?.array(0)
+                    val url = image?.text(3)
+                    question.image(if (url != null) imageMarkdown(url, image.text(2).orEmpty())
+                        else sharedImage(attachment, Provider.GEMINI))
                 }
+                if (question.missing) mediaMessageCount++
+                val promptMarkdown = question.markdown()
+                if (promptMarkdown.isBlank()) incomplete = true else add(Message(Role.USER, promptMarkdown))
                 val responseData = turn?.array(3)
                 val candidates = responseData?.array(0)
                 val selectedId = responseData?.text(3)
@@ -42,9 +42,26 @@ class GeminiConversationParser : ConversationParser {
                     candidates?.mapNotNull { it as? JsonArray }?.firstOrNull { it.text(0) == selectedId }
                 }
                 val parts = selected?.array(1)
-                val assistant = parts?.mapNotNull { it.asText() }?.joinToString("\n\n")
-                if (assistant.isNullOrBlank() || parts?.any { it.asText() == null } == true) incomplete = true
-                if (!assistant.isNullOrBlank()) add(Message(Role.ASSISTANT, assistant))
+                val answer = MessageContent(Provider.GEMINI)
+                parts?.forEach { part ->
+                    val obj = part.takeIf { it.isJsonObject }?.asJsonObject
+                    val text = part.asText() ?: obj?.get("text")?.asText() ?: checklist(obj?.get("checklist"))
+                    if (text != null) answer.add(text)
+                    else if (obj != null) answer.image(sharedImage(obj, Provider.GEMINI))
+                    else incomplete = true
+                }
+                // Gemini stores web image results and generated images separately from the text.
+                selected?.array(12)?.array(1)?.forEach { item ->
+                    val url = (item as? JsonArray)?.array(0)?.text(0)
+                    if (url != null) answer.image(imageMarkdown(url))
+                }
+                selected?.array(12)?.array(7)?.array(0)?.forEach { item ->
+                    val url = (item as? JsonArray)?.array(0)?.array(3)?.text(3)
+                    answer.image(url?.let { imageMarkdown(it) })
+                }
+                if (answer.missing) mediaMessageCount++
+                val assistant = answer.markdown()
+                if (assistant.isBlank()) incomplete = true else add(Message(Role.ASSISTANT, assistant))
             }
         }
         return Conversation(title, messages, incomplete, mediaMessageCount)
@@ -67,6 +84,7 @@ class GeminiConversationParser : ConversationParser {
         val selectors = "user-query, model-response, [data-message-author-role=user], " +
             "[data-message-author-role=assistant], .user-query, .model-response"
         var incomplete = false
+        var missing = 0
         val messages = document.select(selectors).filter { element ->
             element.parents().none { it.`is`(selectors) }
         }.mapNotNull { element ->
@@ -77,13 +95,15 @@ class GeminiConversationParser : ConversationParser {
                 Role.USER -> element.selectFirst(".query-text, .user-query-text")
                 Role.ASSISTANT -> element.selectFirst("message-content, .markdown, .model-response-text")
             } ?: element
-            if (element.selectFirst("img, video, audio, .attachment, [data-attachment-id]") != null) incomplete = true
-            val markdown = HtmlMarkdown.convert(body)
+            val content = MessageContent(Provider.GEMINI)
+            content.html(element, body)
+            if (content.missing) missing++
+            val markdown = content.markdown()
             if (markdown.isBlank()) {
                 incomplete = true
                 null
             } else Message(role, markdown)
         }
-        return Conversation(title, messages, incomplete)
+        return Conversation(title, messages, incomplete, missing)
     }
 }

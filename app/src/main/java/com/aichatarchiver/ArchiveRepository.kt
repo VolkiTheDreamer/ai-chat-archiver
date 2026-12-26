@@ -12,7 +12,11 @@ import java.security.MessageDigest
 import java.util.Base64
 import javax.net.ssl.HttpsURLConnection
 
-data class Archive(val link: ShareLink, val title: String, val markdown: String, val incomplete: Boolean, val mediaMessageCount: Int = 0, val pastedFromBrowser: Boolean = false) {
+data class Archive(
+    val link: ShareLink, val title: String, val markdown: String, val incomplete: Boolean,
+    val mediaMessageCount: Int = 0, val pastedFromBrowser: Boolean = false,
+    val images: List<ArchiveImage> = emptyList(), val unavailableImages: Int = 0
+) {
     private val browserSuffix = if (pastedFromBrowser) "-tarayici" else ""
     val legacyFilename: String get() = "${link.provider.slug}-${link.id}$browserSuffix.md"
 
@@ -167,6 +171,18 @@ class ArchiveRepository {
             404 -> archive.githubFilename
             else -> throw githubError(legacy.status)
         }
+        if (archive.images.isNotEmpty()) {
+            val git = GitHubImages { method, path, payload ->
+                val response = request(
+                    URI("$repoUri/git/$path"), token = target.token, body = payload?.toString(),
+                    limit = 2 * 1024 * 1024, method = method
+                )
+                if (response.status !in setOf(200, 201)) throw githubError(response.status)
+                json(response.body)
+            }
+            git.upload(archive, filename, branch.split('/').joinToString("/") { encodeComponent(it) })
+            return "conversations/$filename"
+        }
         repeat(3) { attempt ->
             val existing = if (attempt == 0 && legacy.status == 200) legacy else existingFile(filename)
             val sha = when (existing.status) {
@@ -207,7 +223,8 @@ class ArchiveRepository {
     private fun request(
         uri: URI, token: String? = null, body: String? = null, limit: Int,
         readTimeoutMillis: Int = 25_000, geminiRpc: Boolean = false,
-        acceptJson: Boolean = false, readBody: Boolean = true
+        acceptJson: Boolean = false, readBody: Boolean = true,
+        method: String = if (body == null) "GET" else if (geminiRpc) "POST" else "PUT"
     ): Response {
         val connection = uri.toURL().openConnection() as HttpsURLConnection
         try {
@@ -231,7 +248,7 @@ class ArchiveRepository {
             }
             if (body != null) {
                 val bytes = body.toByteArray(Charsets.UTF_8)
-                connection.requestMethod = if (geminiRpc) "POST" else "PUT"
+                connection.requestMethod = method
                 connection.doOutput = true
                 connection.setRequestProperty("Content-Type", if (geminiRpc) {
                     "application/x-www-form-urlencoded; charset=utf-8"
@@ -240,7 +257,7 @@ class ArchiveRepository {
                 connection.outputStream.use { it.write(bytes) }
             }
             val status = connection.responseCode
-            val payload = if (readBody && status == 200 && (body == null || geminiRpc)) {
+            val payload = if (readBody && status in 200..201 && method != "PUT") {
                 connection.inputStream.use { input ->
                     val output = ByteArrayOutputStream()
                     val buffer = ByteArray(8192)

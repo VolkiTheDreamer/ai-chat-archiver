@@ -120,8 +120,9 @@ class ArchiveViewModel(application: Application, private val savedState: SavedSt
         }
     }
 
-    private suspend fun displayArchive(archive: Archive, notice: String? = null) {
+    private suspend fun displayArchive(imported: Archive, notice: String? = null) {
         val settings = state.value.importSettings
+        val archive = withContext(Dispatchers.IO) { ArchiveImages.capture(imported, settings) }
         val matches = withContext(Dispatchers.Default) { settings.matchingForbiddenWords(archive.markdown) }
         savedState.remove<String>("browserShare")
         mutableState.update {
@@ -175,7 +176,7 @@ class ArchiveViewModel(application: Application, private val savedState: SavedSt
         val updated = withContext(Dispatchers.IO) {
             val resolver = getApplication<Application>().contentResolver
             try {
-                resolver.openOutputStream(uri, "wt")?.use { it.write(archive.markdown.toByteArray(Charsets.UTF_8)) }
+                resolver.openOutputStream(uri, "wt")?.use { archive.writeLocal(it) }
                     ?: throw ArchiveException("Dosya açılamadı.")
             } catch (_: Exception) {
                 if (existing) savedDocuments.edit().remove(archive.legacyFilename).apply()

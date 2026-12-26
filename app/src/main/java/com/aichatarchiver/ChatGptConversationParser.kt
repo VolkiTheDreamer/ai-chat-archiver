@@ -12,9 +12,13 @@ class ChatGptConversationParser : ConversationParser {
         var missingWritingBlock = false
         val messages = conversation.messages.map { message ->
             if (message.role != Role.ASSISTANT) return@map message
-            val markdown = writingBlock.replace(message.markdown) { match ->
+            val markdown = sharedBlock.replace(message.markdown) { match ->
                 val payload = parseJson(match.groupValues[1]) as? JsonObject
-                val block = payload?.obj("sharedWritingBlock") ?: return@replace match.value
+                if (payload == null) return@replace match.value
+                val tasks = payload.tasks()
+                if (tasks != null) return@replace "\n\n$tasks\n\n"
+                val block = payload.obj("sharedWritingBlock")
+                    ?: return@replace payload.get("fallbackMarkdown")?.string()?.takeIf(String::isNotBlank) ?: match.value
                 val body = block.get("content")?.string()?.takeIf(String::isNotBlank)
                     ?: payload.get("fallbackMarkdown")?.string()?.takeIf(String::isNotBlank)
                 if (body == null) {
@@ -73,16 +77,19 @@ class ChatGptConversationParser : ConversationParser {
 
         val elements = document.select("[data-message-author-role]")
         var incomplete = false
+        var missing = 0
         val messages = elements.mapNotNull { element ->
             val role = role(element.attr("data-message-author-role")) ?: return@mapNotNull null
-            if (element.selectFirst("img, video, audio, [data-attachment-id]") != null) incomplete = true
-            val markdown = HtmlMarkdown.convert(element.selectFirst(".markdown, .whitespace-pre-wrap") ?: element)
+            val content = MessageContent(Provider.CHATGPT)
+            content.html(element, element.selectFirst(".markdown, .whitespace-pre-wrap") ?: element)
+            if (content.missing) missing++
+            val markdown = content.markdown()
             if (markdown.isBlank()) {
                 incomplete = true
                 null
             } else Message(role, markdown)
         }
-        return Conversation(title, messages, incomplete)
+        return Conversation(title, messages, incomplete, missing)
     }
 
     private fun readMobileData(data: JsonObject, fallbackTitle: String): Conversation? {
@@ -102,25 +109,41 @@ class ChatGptConversationParser : ConversationParser {
                 row.get("content")?.string(),
                 source?.obj("dil")?.get("fallbackMarkdown")?.string()
             ).filterNotNull().firstOrNull(String::isNotBlank)
-                ?: row.get("renderedHtml")?.string()?.takeIf(String::isNotBlank)?.let {
-                    HtmlMarkdown.convert(Jsoup.parseBodyFragment(it, "https://chatgpt.com/").body())
+            val content = MessageContent(Provider.CHATGPT)
+            content.add(text)
+            val tasks = row.tasks() ?: source?.tasks() ?: source?.obj("dil")?.tasks()
+            val html = row.get("renderedHtml")?.string()
+            if (!html.isNullOrBlank() && (text == null || html.contains("<img", true) || html.contains("checkbox", true))) {
+                val body = Jsoup.parseBodyFragment(html, "https://chatgpt.com/").body()
+                if (text == null) content.html(body, body)
+                else {
+                    content.addImages(body)
+                    if (tasks == null && !taskLine.containsMatchIn(text)) {
+                        body.select("ul, ol").filter { it.parents().none { parent -> parent.normalName() in setOf("ul", "ol") } }
+                            .filter { it.selectFirst("input[type=checkbox], [role=checkbox], li[data-checked]") != null }
+                            .forEach { content.add(HtmlMarkdown.convert(it)) }
+                    }
                 }
-            val hasMedia = sequenceOf("attachments", "fileAttachments", "images", "publicGeneratedImages", "maskedUploads")
-                .mapNotNull { row.get(it) as? JsonArray }.any { !it.isEmpty } ||
-                (text.isNullOrBlank() && row.get("maskedUploads") is JsonArray)
-            if (hasMedia) {
-                mediaMessageCount++
-                val note = "*[Dosya veya görsel arşive eklenmedi.]*"
-                Message(role, if (text.isNullOrBlank()) note else "$text\n\n$note")
-            } else if (text.isNullOrBlank()) {
+            }
+            if (tasks != null && text?.contains(tasks) != true) content.add(tasks)
+            content.attachments(row, "attachments", "fileAttachments", "images", "publicGeneratedImages", "maskedUploads")
+            if (content.isEmpty && row.get("maskedUploads") is JsonArray) content.missing = true
+            if (content.missing) mediaMessageCount++
+            val markdown = content.markdown()
+            if (markdown.isBlank()) {
                 incomplete = true
                 null
-            } else Message(role, text)
+            } else Message(role, markdown)
         }
         val expectedUsers = conversation.get("userMessageCount")?.toString()?.toIntOrNull()
         if (expectedUsers != null && expectedUsers != messages.count { it.role == Role.USER }) incomplete = true
         return Conversation(title, messages, incomplete, mediaMessageCount)
     }
+
+    private fun JsonObject.tasks(): String? = checklist(
+        get("sharedChecklist") ?: get("sharedChecklistBlock") ?: get("sharedCheckListBlock")
+            ?: get("sharedTaskList") ?: get("checklist")
+    )
 
     private fun findMapping(value: JsonElement, depth: Int): JsonObject? {
         if (depth > 20) return null
@@ -157,9 +180,11 @@ class ChatGptConversationParser : ConversationParser {
 
     private fun readNodes(title: String, nodes: List<JsonObject>, incompleteBranch: Boolean = false): Conversation {
         var incomplete = incompleteBranch
+        var missing = 0
         val messages = nodes.mapNotNull { node ->
             val message = node.obj("message") ?: return@mapNotNull null
-            val role = role(message.obj("author")?.get("role")?.string()) ?: return@mapNotNull null
+            val author = message.obj("author")?.get("role")?.string()
+            val role = if (author == "tool") Role.ASSISTANT else role(author) ?: return@mapNotNull null
             val metadata = message.obj("metadata")
             val hidden = metadata?.get("is_visually_hidden_from_conversation")?.toString() == "true"
             val recipient = message.get("recipient")?.string()
@@ -167,14 +192,31 @@ class ChatGptConversationParser : ConversationParser {
             if (hidden || (recipient != null && recipient != "all") || channel == "analysis") return@mapNotNull null
             val content = message.obj("content")
             val parts = content?.get("parts") as? JsonArray
-            val text = parts?.mapNotNull { it.string() }?.joinToString("\n\n")
-                ?: content?.get("text")?.string().orEmpty()
+            val body = MessageContent(Provider.CHATGPT)
+            if (parts == null && author != "tool") body.add(content?.get("text")?.string())
+            for (part in parts ?: JsonArray()) {
+                val obj = part as? JsonObject
+                val kind = obj?.get("content_type")?.string() ?: obj?.get("type")?.string()
+                when {
+                    kind?.startsWith("image") == true || obj?.has("image_url") == true ->
+                        body.image(sharedImage(part, Provider.CHATGPT, imageField = true))
+                    author == "tool" -> continue
+                    part.string() != null -> body.add(part.string())
+                    kind == "checklist" -> body.add(checklist(obj))
+                    obj?.get("text")?.string() != null -> body.add(obj.get("text").string())
+                    else -> incomplete = true
+                }
+            }
+            if (content?.get("content_type")?.string() == "checklist") body.add(checklist(content))
+            if (metadata != null) body.attachments(metadata, "attachments", "images", "publicGeneratedImages")
+            if (author == "tool" && body.isEmpty) return@mapNotNull null
+            if (body.missing) missing++
+            val text = body.markdown()
             val status = message.get("status")?.string()
-            if (text.isBlank() || parts?.any { it.string() == null } == true ||
-                (status != null && status != "finished_successfully")) incomplete = true
+            if (text.isBlank() || (status != null && status != "finished_successfully")) incomplete = true
             if (text.isBlank()) null else Message(role, text)
         }
-        return Conversation(title, messages, incomplete)
+        return Conversation(title, messages, incomplete, missing)
     }
 
     private fun role(value: String?): Role? = when (value) {
@@ -216,7 +258,8 @@ class ChatGptConversationParser : ConversationParser {
     }
 
     private companion object {
-        val writingBlock = Regex("\uE212([^\uE213]*)\uE213")
+        val sharedBlock = Regex("\uE212([^\uE213]*)\uE213")
+        val taskLine = Regex("""(?m)^\s*(?:[-*+]|\d+\.)\s+\[[ xX]]""")
         val enqueue = Regex("""streamController\.enqueue\(("(?:\\.|[^"\\]++)*+")\)""")
     }
 }

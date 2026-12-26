@@ -9,10 +9,19 @@ android {
     compileSdk = 35
     defaultConfig {
         applicationId = "com.aichatarchiver"
+        manifestPlaceholders["appLabel"] = "AI Chat Archiver"
         minSdk = 29
         targetSdk = 35
-        versionCode = 13
-        versionName = "1.6.0"
+        versionCode = 14
+        versionName = "1.7.0"
+    }
+    buildTypes {
+        debug {
+            if (providers.gradleProperty("parallelInstall").isPresent) {
+                applicationIdSuffix = ".media"
+                manifestPlaceholders["appLabel"] = "AI Chat Archiver 1.7"
+            }
+        }
     }
     buildFeatures { compose = true }
     compileOptions {
@@ -32,5 +41,6 @@ dependencies {
     implementation("com.google.code.gson:gson:2.12.1")
     implementation("org.commonmark:commonmark:0.24.0")
     implementation("org.commonmark:commonmark-ext-gfm-tables:0.24.0")
+    implementation("org.commonmark:commonmark-ext-task-list-items:0.24.0")
     testImplementation("junit:junit:4.13.2")
 }

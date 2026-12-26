@@ -47,6 +47,7 @@ import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -64,9 +65,6 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import org.commonmark.ext.gfm.tables.TablesExtension
-import org.commonmark.parser.Parser
-import org.commonmark.renderer.html.HtmlRenderer
 
 class MainActivity : ComponentActivity() {
     private val model: ArchiveViewModel by viewModels()
@@ -192,6 +190,9 @@ private fun ArchiveScreen(model: ArchiveViewModel) {
                 Text("Sohbet bağlantısını yapıştırın veya Android paylaşım menüsünden AI Chat Archiver’ı seçin.")
             } else {
                 wordWarning?.let { SelectableNotice(it, isError = true) }
+                if (archive.unavailableImages > 0) {
+                    SelectableNotice("${archive.unavailableImages} görsel indirilemedi. Görsellerin bağlantıları Markdown’da saklandı.", isError = true)
+                }
                 if (archive.mediaMessageCount > 0) {
                     SelectableNotice(mediaArchiveNotice(archive.mediaMessageCount), isError = false)
                 }
@@ -215,9 +216,9 @@ private fun ArchiveScreen(model: ArchiveViewModel) {
                 Card(Modifier.fillMaxWidth()) {
                     if (source) {
                         SelectionContainer {
-                            Text(archive.markdown, Modifier.padding(14.dp), fontFamily = FontFamily.Monospace)
+                            Text(remember(archive) { archive.githubMarkdown() }, Modifier.padding(14.dp), fontFamily = FontFamily.Monospace)
                         }
-                    } else MarkdownPreview(archive.markdown)
+                    } else MarkdownPreview(archive)
                 }
             }
         }
@@ -255,6 +256,8 @@ private fun ArchiveScreen(model: ArchiveViewModel) {
                 val warning = if (state.archive?.incomplete == true) "\n\nPaylaşım içeriği eksik olabilir." else ""
                 Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     wordWarning?.let { SelectableNotice(it, isError = true) }
+                    val images = state.archive?.images?.size ?: 0
+                    if (images > 0) Text("$images görsel de depoya yüklenecek. Yasak kelime kontrolü yalnızca metni tarar.")
                     Text("Önizlemedeki sohbet, ${state.repository} deposuna Markdown dosyası olarak gönderilecek. Depoya erişebilen kişiler arşivi görebilir.$warning")
                 }
             },
@@ -454,25 +457,32 @@ private fun GitHubSettings(
 }
 
 @Composable
-private fun MarkdownPreview(markdown: String) {
+private fun MarkdownPreview(archive: Archive) {
     val dark = androidx.compose.foundation.isSystemInDarkTheme()
-    val html = remember(markdown, dark) {
-        val extensions = listOf(TablesExtension.create())
-        val document = Parser.builder().extensions(extensions).build().parse(markdown)
-        val content = HtmlRenderer.builder().extensions(extensions).escapeHtml(true).sanitizeUrls(true).build().render(document)
+    val content by produceState<String?>(null, archive) {
+        value = withContext(Dispatchers.Default) { archive.previewHtml() }
+    }
+    if (content == null) {
+        LinearProgressIndicator(Modifier.fillMaxWidth())
+        return
+    }
+    val html = remember(content, dark) {
         val background = if (dark) "#202723" else "#f7fbf8"
         val foreground = if (dark) "#ebf4ee" else "#15241c"
         val border = if (dark) "#56675e" else "#bccdc3"
         val link = if (dark) "#a7d8c4" else "#236451"
         """<!doctype html><html lang="tr"><head><meta charset="utf-8">
             <meta name="viewport" content="width=device-width, initial-scale=1">
-            <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'">
+            <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; img-src data:">
             <style>
             body{background:$background;color:$foreground;font:16px/1.55 system-ui,sans-serif;margin:16px;overflow-wrap:anywhere}
             h1{font-size:1.45em} h2{font-size:1.2em;border-bottom:1px solid $border;padding-bottom:6px}
             a{color:$link} pre{overflow:auto;padding:12px;border:1px solid $border;border-radius:8px;overflow-wrap:normal}
             table{border-collapse:collapse;display:block;overflow:auto} td,th{border:1px solid $border;padding:6px 10px}
-            blockquote{margin-left:0;padding-left:12px;border-left:3px solid $border} img{display:none}
+            blockquote{margin-left:0;padding-left:12px;border-left:3px solid $border}
+            img{max-width:100%;height:auto;border-radius:6px}
+            li:has(> input[type=checkbox]){list-style:none}
+            input[type=checkbox]{margin-left:-1.4em;vertical-align:middle;accent-color:$link}
             </style></head><body>$content</body></html>"""
     }
     AndroidView(

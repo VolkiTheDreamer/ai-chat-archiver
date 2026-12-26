@@ -23,13 +23,21 @@ internal object PublicShareParser {
         for (row in rows) {
             val role = sender(row.text("sender")) ?: continue
             val content = row.rows("content").orEmpty()
-            val text = content.filter { it.text("type") == "text" }
-                .mapNotNull { it.text("text") }.joinToString("\n\n").ifBlank { row.text("text").orEmpty() }
-            val hasMedia = row.hasItems("attachments", "files", "attached_folders") ||
-                content.any { it.text("type") in setOf("image", "document", "file") } ||
-                listOf("image_count", "file_count").any { (row.get(it)?.toString()?.toIntOrNull() ?: 0) > 0 }
-            if (text.isNotBlank() || hasMedia || content.none { it.text("type") in claudeInternalTypes }) {
-                transcript.add(role, text, hasMedia)
+            val body = MessageContent(Provider.CLAUDE)
+            if (content.none { it.text("type") == "text" && !it.text("text").isNullOrBlank() }) body.add(row.text("text"))
+            for (part in content) {
+                when (part.text("type")) {
+                    "text" -> body.add(part.text("text"))
+                    "image" -> body.image(sharedImage(part, Provider.CLAUDE, imageField = true))
+                    "document", "file" -> body.image(sharedImage(part, Provider.CLAUDE))
+                    "checklist", "task_list" -> body.add(checklist(part))
+                }
+            }
+            body.attachments(row, "attachments", "files", "images", "attached_folders")
+            val count = listOf("image_count", "file_count").maxOf { row.get(it)?.toString()?.toIntOrNull() ?: 0 }
+            if (count > body.imageCount) body.missing = true
+            if (!body.isEmpty || content.none { it.text("type") in claudeInternalTypes }) {
+                transcript.add(role, body)
             }
             if (row.flag("truncated")) transcript.incomplete = true
         }
@@ -43,9 +51,8 @@ internal object PublicShareParser {
         for (row in rows) {
             if (row.flag("isControl")) continue
             val role = sender(row.text("sender")) ?: continue
-            transcript.add(role, row.text("message"), row.hasItems(
-                "imageAttachments", "fileAttachments", "generatedImageUrls", "fileIds", "fileUris"
-            ))
+            transcript.add(role, row.text("message"), row, "imageAttachments", "fileAttachments",
+                "generatedImageUrls", "fileUris", "fileIds")
             if (row.flag("partial")) transcript.incomplete = true
         }
         return transcript.finish()
@@ -61,7 +68,7 @@ internal object PublicShareParser {
             val text = fragments.filter { it.text("type") in deepSeekMessageTypes }
                 .mapNotNull { it.text("content") }.joinToString("\n\n")
                 .ifBlank { row.text("content").orEmpty() }
-            transcript.add(role, text, row.hasItems("files", "attachments"))
+            transcript.add(role, text, row, "files", "attachments", "images")
             if (row.flag("has_pending_fragment") || row.text("status")?.let { it != "FINISHED" } == true) {
                 transcript.incomplete = true
             }
@@ -76,7 +83,7 @@ internal object PublicShareParser {
         val transcript = Transcript(title, Provider.PERPLEXITY)
         transcript.incomplete = root.flag("has_next_page")
         for (row in rows) {
-            transcript.add(Role.USER, row.text("query_str"), row.hasItems("attachments"))
+            transcript.add(Role.USER, row.text("query_str"), row, "attachments")
             val raw = row.text("text")
             val steps = raw?.let(::json) as? JsonArray
             val answer = if (steps == null) {
@@ -88,7 +95,7 @@ internal object PublicShareParser {
             val markdown = if (answer?.trimStart()?.startsWith('{') == true) {
                 (json(answer) as? JsonObject)?.text("answer") ?: answer
             } else answer
-            transcript.add(Role.ASSISTANT, markdown)
+            transcript.add(Role.ASSISTANT, markdown, row, "images")
         }
         return transcript.finish()
     }
@@ -103,7 +110,7 @@ internal object PublicShareParser {
             val text = row.text("content")?.takeIf(String::isNotBlank)
                 ?: row.rows("content_list").orEmpty().filter { it.text("phase") == "answer" }
                     .mapNotNull { it.text("content") }.joinToString("\n\n")
-            transcript.add(role, text, row.hasItems("files", "attachments"))
+            transcript.add(role, text, row, "files", "attachments", "images")
             if (row.get("done")?.toString() == "false") transcript.incomplete = true
         }
         return transcript.finish()
@@ -122,27 +129,32 @@ internal object PublicShareParser {
             val row = edge.obj("node") ?: continue
             if (row.flag("isChatAnnouncement")) continue
             val role = if (row.obj("authorUser") != null || row.text("author") == "human") Role.USER else Role.ASSISTANT
-            transcript.add(role, row.text("text"), row.hasItems("attachments"))
+            transcript.add(role, row.text("text"), row, "attachments")
         }
         return transcript.finish()
     }
 
-    private class Transcript(title: String?, provider: Provider) {
+    private class Transcript(title: String?, private val provider: Provider) {
         val title = title?.takeIf(String::isNotBlank) ?: "${provider.label} sohbeti"
         val messages = mutableListOf<Message>()
         var incomplete = false
         private var media = 0
 
-        fun add(role: Role, text: String?, hasMedia: Boolean = false) {
-            if (text.isNullOrBlank() && !hasMedia) {
+        fun add(role: Role, text: String?, row: JsonObject, vararg fields: String) {
+            val body = MessageContent(provider)
+            body.add(text)
+            body.add(checklist(row.get("checklist")))
+            body.attachments(row, *fields)
+            add(role, body)
+        }
+
+        fun add(role: Role, body: MessageContent) {
+            val markdown = body.markdown()
+            if (markdown.isBlank()) {
                 incomplete = true
                 return
             }
-            val markdown = if (hasMedia) {
-                media++
-                listOfNotNull(text?.takeIf(String::isNotBlank), "*[Dosya veya görsel arşive eklenmedi.]*")
-                    .joinToString("\n\n")
-            } else text.orEmpty()
+            if (body.missing) media++
             messages += Message(role, markdown)
         }
 
@@ -160,7 +172,6 @@ internal object PublicShareParser {
     private fun JsonObject.obj(name: String): JsonObject? = get(name) as? JsonObject
     private fun JsonObject.rows(name: String): List<JsonObject>? = (get(name) as? JsonArray)?.objects()
     private fun JsonObject.flag(name: String) = get(name)?.toString() == "true"
-    private fun JsonObject.hasItems(vararg names: String) = names.any { (get(it) as? JsonArray)?.isEmpty == false }
     private fun JsonArray.objects() = mapNotNull { it as? JsonObject }
 
     private val claudeInternalTypes = setOf("thinking", "tool_use", "tool_result")
