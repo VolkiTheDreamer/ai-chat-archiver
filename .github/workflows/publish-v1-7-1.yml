@@ -1,0 +1,21 @@
+name: Publish verified v1.7.1 APK
+on:
+  push:
+    branches: [publish-v1.7.1-apk]
+permissions:
+  contents: write
+jobs:
+  publish:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v5
+      - name: Verify APK checksum
+        run: echo '678e8a75f2499d92d0f80d3cbe8540e5a08cbe68edf33f53b59f35f64f2f9431  ai-chat-archiver-debug.apk' | sha256sum --check
+      - name: Publish APK
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: >
+          gh release create v1.7.1 ai-chat-archiver-debug.apk
+          --target b2816e32624649bd55d44534edd17d557e68b34c
+          --title 'AI Chat Archiver 1.7.1'
+          --notes 'ChatGPT paylaşımlarında mesaj metninden ayrı gelen görseller ve gruplu kontrol listeleri için destek eklendi. 1.7.0 üzerine kurabilirsiniz. Paylaşım menüsünde AI Chat Archiver 1.7 uygulamasını seçin, sohbeti yeniden içe aktarın ve arşivi tekrar kaydedin.'
