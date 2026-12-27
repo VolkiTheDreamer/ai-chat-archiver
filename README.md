@@ -10,7 +10,7 @@ AI Chat Archiver, ChatGPT, Gemini, Claude, Grok, DeepSeek, Perplexity, Poe ve Qw
 
 Gradle debug APK’yı derleme ortamının debug anahtarıyla imzalar. Farklı ortamlarda üretilen APK’lar farklı anahtarlar kullanabilir. Yerinde güncelleme için önceki sürümle aynı imza gerekir.
 
-1.7.0 sürümünün Releases APK’sı yeni bir anahtarla imzalandığı için 1.6.0 ile yan yana kurulur. Paylaşım menüsünde **AI Chat Archiver 1.7** uygulamasını seçin. GitHub deposu, erişim anahtarı, yasak kelimeler ve kayıt konumları her kurulum için ayrı tutulur.
+1.7.1 sürümünün Releases APK’sı 1.7.0 üzerine kurulur. Daha önce dışa aktardığınız dosyalara yeni desteklenen içeriği eklemek için sohbeti yeniden içe aktarın ve kaydedin veya GitHub’a tekrar yükleyin. 1.6.0 farklı imza kullandığı için yan yana kurulu kalabilir. Paylaşım menüsünde **AI Chat Archiver 1.7** uygulamasını seçin. GitHub deposu, erişim anahtarı, yasak kelimeler ve kayıt konumları her kurulum için ayrı tutulur.
 
 ## Kullanım
 
@@ -22,6 +22,7 @@ Gradle debug APK’yı derleme ortamının debug anahtarıyla imzalar. Farklı o
 
 ### Görseller ve kontrol listeleri
 
+- Uygulama, ChatGPT paylaşımında mesaj metninden ayrı sunulan görselleri ve gruplu kontrol listelerini de okur. Bölüm başlıkları ve kutucuklar Markdown’a aktarılır. ChatGPT’ye özgü kart tasarımı ve ilerleme sayacı aktarılmaz.
 - Paylaşımın sunduğu görseller mesajın içinde gösterilir. Uygulama gömülü görselleri ve sağlayıcının izin verilen HTTPS adreslerindeki JPEG, PNG, GIF ve WebP dosyalarını alır. Görsel başına 8 MB, sohbet başına en fazla 32 görsel adresi ve toplam 12 MB sınırı vardır. İçe aktarma ayarındaki boyut sınırı daha düşükse toplam için o değer kullanılır. Eksik ekler ve indirilemeyen görseller için önizlemede uyarı çıkar.
 - Telefona kaydederken görsel verileri tek Markdown dosyasına `data:` bağlantılarıyla gömülür. Bunları gösterebilen bir Markdown okuyucu kullanın. **Kaynak** görünümü GitHub için hazırlanan göreli yolları gösterir.
 - GitHub’a yüklemeyi onayladığınızda uygulama Markdown ve görselleri tek commit ile kaydeder. Görseller `conversations/images/` altında içeriklerine göre adlandırılır. Aynı görsel tekrar kullanıldığında dosya yolu da aynı olur. Yasak kelime taraması görsellerin içindeki yazıları kapsamaz.
@@ -60,4 +61,4 @@ JDK 17, Android SDK Platform 35 ve Build Tools 35.0.0 kurun. `ANDROID_HOME` değ
 
 Windows’ta `gradlew.bat` kullanın. GitHub Actions iş akışı her push, pull request ve manuel çalıştırmada birim testleri çalıştırır, debug APK’yı derler, imzasını doğrular ve artifact olarak yükler.
 
-1.7.0 Releases APK’sındaki ayrı paket kimliğiyle derlemek için `./gradlew -PparallelInstall assembleDebug` komutunu kullanın.
+1.7.x Releases APK’sındaki ayrı paket kimliğiyle derlemek için `./gradlew -PparallelInstall assembleDebug` komutunu kullanın.

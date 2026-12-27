@@ -160,7 +160,8 @@ internal object ArchiveImages {
         if (uri.scheme != "https" || uri.userInfo != null || uri.port != -1) return false
         if (host == provider.host) return true
         return when (provider) {
-            Provider.CHATGPT -> host.endsWith(".oaiusercontent.com") || host.endsWith(".oaistatic.com")
+            Provider.CHATGPT -> host == "images.openai.com" || host.endsWith(".oaiusercontent.com") ||
+                host.endsWith(".oaistatic.com")
             Provider.GEMINI -> host.endsWith(".googleusercontent.com") || host.endsWith(".gstatic.com")
             Provider.CLAUDE -> host.endsWith(".claude.ai") || host.endsWith(".claudeusercontent.com")
             Provider.GROK -> host == "assets.grok.com" || host == "pbs.twimg.com"

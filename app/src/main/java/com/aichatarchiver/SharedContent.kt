@@ -19,7 +19,7 @@ internal fun imageMarkdown(source: String, caption: String = ""): String? {
 internal fun JsonElement.plainString(): String? =
     takeIf { it.isJsonPrimitive && it.asJsonPrimitive.isString }?.asString
 
-private fun JsonObject.field(vararg names: String) =
+internal fun JsonObject.field(vararg names: String) =
     names.firstNotNullOfOrNull { get(it)?.plainString()?.takeIf(String::isNotBlank) }
 
 private val imagePath = Regex("""(?i)\.(?:jpe?g|png|gif|webp)(?:[?#].*)?$""")
@@ -36,8 +36,8 @@ internal fun sharedImage(element: JsonElement, provider: Provider, imageField: B
         ?: (obj?.get("image_url") as? JsonObject)?.field("url")
         ?: (obj?.get("image") as? JsonObject)?.field("url", "src")
     val url = specific ?: element.plainString() ?: source?.field("url")
-        ?: obj?.field("url", "src", "publicUrl", "public_url", "downloadUrl", "download_url",
-            "assetUrl", "asset_url", "thumbnail_url", "thumbnailUrl", "previewUrl", "asset_pointer") ?: return null
+        ?: obj?.field("content_url", "contentUrl", "url", "src", "publicUrl", "public_url", "downloadUrl", "download_url",
+            "assetUrl", "asset_url", "thumbnail_url", "thumbnailUrl", "previewUrl", "asset_pointer", "assetPointer") ?: return null
     val isImage = imageField || specific != null || type.startsWith("image", true) ||
         imagePath.containsMatchIn(name) || imagePath.containsMatchIn(url) || url.startsWith("data:image/", true)
     if (!isImage) return null
@@ -95,23 +95,36 @@ internal class MessageContent(private val provider: Provider) {
     fun markdown(): String = (if (missing) parts + MISSING_ATTACHMENT else parts).joinToString("\n\n")
 }
 
+private val completionKeys = listOf("checked", "completed", "isChecked", "isCompleted", "is_checked", "is_completed",
+    "isDone", "is_done", "done", "status", "state")
+private val completedValues = setOf("true", "1", "completed", "checked", "done", "complete")
+
 internal fun checklist(value: JsonElement?, depth: Int = 0): String? {
     if (depth > 12) return null
     val block = value as? JsonObject
-    val items = value as? JsonArray ?: block?.get("items") as? JsonArray
-        ?: block?.get("tasks") as? JsonArray ?: block?.get("children") as? JsonArray ?: return null
+    val sections = block?.get("sections") as? JsonArray ?: block?.get("groups") as? JsonArray
+    val items = sections ?: value as? JsonArray ?: block?.get("items") as? JsonArray
+        ?: block?.get("tasks") as? JsonArray ?: block?.get("children") as? JsonArray
+        ?: block?.get("entries") as? JsonArray ?: return null
     val rows = items.mapNotNull { entry ->
         val item = entry as? JsonObject
-        val label = item?.field("text", "title", "label", "content", "description")
-            ?: entry.plainString() ?: return@mapNotNull null
-        val checked = listOf("checked", "completed", "isChecked", "isCompleted", "is_checked", "is_completed", "done", "status")
-            .any { item?.get(it)?.takeIf(JsonElement::isJsonPrimitive)?.asString?.lowercase() in
-                setOf("true", "1", "completed", "checked", "done") }
+        val label = item?.field("text", "title", "label", "content", "description", "heading", "name", "task")
+            ?: entry.plainString()
         val nested = checklist(item, depth + 1)
+        val kind = item?.field("type", "kind")?.lowercase()
+        if (sections != null || kind in setOf("heading", "header", "section", "group") ||
+            (nested != null && item?.has("items") == true && completionKeys.none(item::has))) {
+            val heading = label?.let { "**${escapeText(it.trim())}**" }
+            return@mapNotNull listOfNotNull(heading, nested).joinToString("\n\n").takeIf { it.isNotBlank() }
+        }
+        if (label.isNullOrBlank()) return@mapNotNull nested
+        val checked = completionKeys.any {
+            item?.get(it)?.takeIf(JsonElement::isJsonPrimitive)?.asString?.lowercase() in completedValues
+        }
         val line = "- " + (if (checked) "[x] " else "[ ] ") + label.trim().replace("\n", "\n  ")
         if (nested == null) line else "$line\n" + nested.prependIndent("  ")
     }
     if (rows.isEmpty()) return null
-    val heading = if (depth == 0) block?.field("title")?.let { "**${escapeText(it)}**\n\n" }.orEmpty() else ""
-    return heading + rows.joinToString("\n")
+    val heading = if (depth == 0) block?.field("title", "heading")?.let { "**${escapeText(it)}**\n\n" }.orEmpty() else ""
+    return heading + rows.joinToString(if (sections == null) "\n" else "\n\n")
 }

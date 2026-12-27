@@ -110,23 +110,42 @@ class ChatGptConversationParser : ConversationParser {
                 source?.obj("dil")?.get("fallbackMarkdown")?.string()
             ).filterNotNull().firstOrNull(String::isNotBlank)
             val content = MessageContent(Provider.CHATGPT)
-            content.add(text)
+            val widgets = ChatGptWidgets(text.orEmpty())
+            if (source != null) widgets.readSource(source)
+            widgets.readReferences(row.get("contentReferences"))
+            val enriched = widgets.markdown()
+            content.add(enriched)
+            content.missing = widgets.missingImage
+            if (widgets.missingTasks) incomplete = true
             val tasks = row.tasks() ?: source?.tasks() ?: source?.obj("dil")?.tasks()
             val html = row.get("renderedHtml")?.string()
-            if (!html.isNullOrBlank() && (text == null || html.contains("<img", true) || html.contains("checkbox", true))) {
+            if (!html.isNullOrBlank() && (text == null || html.contains("<img", true) ||
+                    html.contains("checkbox", true) || html.contains("-checked", true))) {
                 val body = Jsoup.parseBodyFragment(html, "https://chatgpt.com/").body()
-                if (text == null) content.html(body, body)
+                if (text == null && enriched.isBlank() && tasks == null) content.html(body, body)
                 else {
                     content.addImages(body)
-                    if (tasks == null && !taskLine.containsMatchIn(text)) {
-                        body.select("ul, ol").filter { it.parents().none { parent -> parent.normalName() in setOf("ul", "ol") } }
-                            .filter { it.selectFirst("input[type=checkbox], [role=checkbox], li[data-checked]") != null }
-                            .forEach { content.add(HtmlMarkdown.convert(it)) }
+                    if (text == null) {
+                        body.select("img").remove()
+                        if (tasks != null || taskLine.containsMatchIn(enriched)) {
+                            body.select(boxSelector).map { it.closest("li, label") ?: it }.forEach { it.remove() }
+                        }
+                        content.add(HtmlMarkdown.convert(body))
+                    } else if (tasks == null && !taskLine.containsMatchIn(enriched)) {
+                        // Some cards render labels and buttons without a surrounding list.
+                        val boxes = body.select(boxSelector)
+                        boxes.filter { it.closest("[hidden], [aria-hidden=true]") == null }
+                            .mapNotNull { box ->
+                                box.parents().lastOrNull { it.normalName() in setOf("ul", "ol") }
+                                    ?: box.closest("[data-checklist], [role=group]") ?: box.closest("label") ?: box.parent()
+                            }.distinct().forEach { content.add(HtmlMarkdown.convert(it)) }
                     }
                 }
             }
-            if (tasks != null && text?.contains(tasks) != true) content.add(tasks)
+            if (tasks != null && !enriched.contains(tasks)) content.add(tasks)
             content.attachments(row, "attachments", "fileAttachments", "images", "publicGeneratedImages", "maskedUploads")
+            row.obj("generatedImage")?.let { content.image(sharedImage(it, Provider.CHATGPT, imageField = true)) }
+            if (row.has("imageGenTombstone") && row.get("imageGenTombstone").isJsonObject) content.missing = true
             if (content.isEmpty && row.get("maskedUploads") is JsonArray) content.missing = true
             if (content.missing) mediaMessageCount++
             val markdown = content.markdown()
@@ -208,7 +227,16 @@ class ChatGptConversationParser : ConversationParser {
                 }
             }
             if (content?.get("content_type")?.string() == "checklist") body.add(checklist(content))
-            if (metadata != null) body.attachments(metadata, "attachments", "images", "publicGeneratedImages")
+            if (metadata != null) {
+                body.attachments(metadata, "attachments", "images", "publicGeneratedImages")
+                if (author != "tool") {
+                    val widgets = ChatGptWidgets("")
+                    widgets.readReferences(metadata.get("content_references"))
+                    body.add(widgets.markdown())
+                    if (widgets.missingImage) body.missing = true
+                    if (widgets.missingTasks) incomplete = true
+                }
+            }
             if (author == "tool" && body.isEmpty) return@mapNotNull null
             if (body.missing) missing++
             val text = body.markdown()
@@ -258,6 +286,7 @@ class ChatGptConversationParser : ConversationParser {
     }
 
     private companion object {
+        const val boxSelector = "input[type=checkbox], [role=checkbox], li[data-checked], li[aria-checked]"
         val sharedBlock = Regex("\uE212([^\uE213]*)\uE213")
         val taskLine = Regex("""(?m)^\s*(?:[-*+]|\d+\.)\s+\[[ xX]]""")
         val enqueue = Regex("""streamController\.enqueue\(("(?:\\.|[^"\\]++)*+")\)""")
