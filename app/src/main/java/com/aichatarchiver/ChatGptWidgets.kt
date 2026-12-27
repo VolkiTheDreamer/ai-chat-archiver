@@ -6,7 +6,7 @@ import com.google.gson.JsonObject
 
 // The public share's fallbackMarkdown omits some rendered components. Only read
 // their serialized results and constants, never evaluate the page's DIL code.
-internal class ChatGptWidgets(private val text: String) {
+internal class ChatGptWidgets(private var text: String) {
     private val inserts = sortedMapOf<Int, MutableList<String>>()
     private val emitted = mutableSetOf<String>()
     private val imageUrls = mutableSetOf<String>()
@@ -18,6 +18,12 @@ internal class ChatGptWidgets(private val text: String) {
 
     fun readSource(source: JsonObject) {
         val dil = source.get("dil") as? JsonObject
+        if (dil != null) {
+            // Restore cards before calculating positions for images in the same message.
+            val cards = ChatGptChecklistCards.restore(dil, text)
+            text = cards.markdown
+            missingTasks = cards.incomplete
+        }
         val app = dil?.get("appData") as? JsonObject
         val ui = app?.get("opGenui") as? JsonObject
         val constants = dil?.get("constants") as? JsonObject

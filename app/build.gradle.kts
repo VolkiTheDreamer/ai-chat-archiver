@@ -12,8 +12,8 @@ android {
         manifestPlaceholders["appLabel"] = "AI Chat Archiver"
         minSdk = 29
         targetSdk = 35
-        versionCode = 15
-        versionName = "1.7.1"
+        versionCode = 16
+        versionName = "1.7.2"
     }
     buildTypes {
         debug {
