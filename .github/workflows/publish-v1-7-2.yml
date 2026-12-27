@@ -1,0 +1,21 @@
+name: Publish verified v1.7.2 APK
+on:
+  push:
+    branches: [publish-v1.7.2-apk]
+permissions:
+  contents: write
+jobs:
+  publish:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v5
+      - name: Verify APK checksum
+        run: echo '1020aba0fac3f18a07a70e4299e9b8e0a278e0889c9810d19c0f4be28017fccb  ai-chat-archiver-debug.apk' | sha256sum --check
+      - name: Publish APK
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: >
+          gh release create v1.7.2 ai-chat-archiver-debug.apk
+          --target e054b5612d36d8a4033c98f8fcb7a45c49392ec2
+          --title 'AI Chat Archiver 1.7.2'
+          --notes 'ChatGPT paylaşımlarında yalnızca başlık ve kopyalama düğmesi görünen gruplu kontrol listelerinin içe aktarımı düzeltildi. 1.7.0 veya 1.7.1 üzerine kurabilirsiniz. Önceden kaydedilen arşivler için sohbeti yeniden içe aktarın ve kaydedin ya da GitHub’a tekrar yükleyin.'
